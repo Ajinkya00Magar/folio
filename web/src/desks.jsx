@@ -27,6 +27,15 @@ import {
   AlertTriangle,
   Undo2,
   Eraser,
+  ArrowLeft,
+  CalendarDays,
+  Clock,
+  Zap,
+  Lightbulb,
+  Wifi,
+  VolumeX,
+  MapPin,
+  RotateCw,
 } from 'lucide-react';
 import {
   useApp,
@@ -387,12 +396,245 @@ function useRoomCascade(rooms, initialRoomId) {
   };
 }
 
+function DeskPodInspector({ room, initialSeatId, d, shift, date, student, status, onBack, onBook, onDetails, onVacate, onToggleMaint }) {
+  const desks = useMemo(() => {
+    return room.cells
+      .filter((x) => x.type === 'Desk')
+      .sort((a, b) =>
+        String(a.label || '').localeCompare(String(b.label || ''), undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        }),
+      );
+  }, [room]);
+
+  const [activeId, setActiveId] = useState(initialSeatId || desks[0]?.id || '');
+  const activeIdx = Math.max(
+    0,
+    desks.findIndex((x) => x.id === activeId),
+  );
+  const activeDesk = desks[activeIdx] || desks[0];
+  if (!activeDesk) return null;
+
+  const blockStart = Math.floor(activeIdx / 10) * 10;
+  const cluster = desks.slice(blockStart, blockStart + 10);
+  const topRow = cluster.slice(0, 5);
+  const bottomRow = cluster.slice(5, 10);
+  const prevDesk = activeIdx > 0 ? desks[activeIdx - 1] : null;
+  const nextDesk = activeIdx < desks.length - 1 ? desks[activeIdx + 1] : null;
+
+  const st = status(activeDesk);
+  const occ = d.busy.find((x) => x.seat === activeDesk.id && conflicts(x, { ...(shift || { startTime: '00:00', endTime: '00:00' }), start: date || d.today, end: date || d.today }));
+  const booking = occ && find(d.bookings, occ.id);
+  const unavailable = ['Booked', 'Held', 'Maintenance'].includes(st);
+
+  const capColor = (desk) => {
+    if (desk.id === activeDesk.id) return '#18181b';
+    const s = status(desk);
+    if (s === 'Booked') return '#9ca3af';
+    if (s === 'Held') return '#f59e0b';
+    if (s === 'Restricted') return '#ec4899';
+    if (s === 'Maintenance') return '#64748b';
+    return '#22c55e';
+  };
+
+  return (
+    <div className="pod-root stack">
+      {/* Top date / shift / pod range pill */}
+      <div className="pod-meta between wrap">
+        <div className="row wrap">
+          <span className="row">
+            <CalendarDays size={15} /> {fmt(date, true)}
+          </span>
+          <span className="row">
+            <Clock size={15} /> {shift ? `${shift.name} · ${shift.startTime} – ${shift.endTime}` : 'Any shift'}
+          </span>
+        </div>
+        <small>
+          {room.building} · {room.floor} · {room.name} · Pod {Math.floor(activeIdx / 10) + 1} of{' '}
+          {Math.max(1, Math.ceil(desks.length / 10))}
+        </small>
+      </div>
+
+      {/* Main inspector card */}
+      <div className="pod-shell stack">
+        {/* Compact vertical-bar legend */}
+        <div className="pod-legend row wrap">
+          <span><i style={{ background: '#9ca3af' }} /> Occupied</span>
+          <span><i style={{ background: '#f59e0b' }} /> Held</span>
+          <span><i style={{ background: '#22c55e' }} /> Available</span>
+          <span><i style={{ background: '#ec4899' }} /> Women only</span>
+          <span><i style={{ background: '#18181b' }} /> Selected</span>
+        </div>
+
+        {/* Interactive 10-seat double-sided table pod */}
+        <div className="pod-wrap">
+          <div className="pod-chairs">
+            {topRow.map((desk) => (
+              <button
+                type="button"
+                key={'tc-' + desk.id}
+                title={`Desk ${desk.label} · ${status(desk)}`}
+                onClick={() => setActiveId(desk.id)}
+                className="pod-cap top"
+                style={{ background: capColor(desk) }}
+              />
+            ))}
+          </div>
+
+          <div className="pod-table">
+            <div className="pod-nums">
+              {topRow.map((desk) => (
+                <button
+                  type="button"
+                  key={'tn-' + desk.id}
+                  onClick={() => setActiveId(desk.id)}
+                  className={desk.id === activeDesk.id ? 'on' : ''}
+                >
+                  {desk.label}
+                  {desk.id === activeDesk.id && <em />}
+                </button>
+              ))}
+            </div>
+
+            <div className="pod-hero between">
+              <button
+                type="button"
+                className="pod-side"
+                disabled={!prevDesk}
+                onClick={() => prevDesk && setActiveId(prevDesk.id)}
+              >
+                {prevDesk ? `‹ ${prevDesk.label}` : ''}
+              </button>
+
+              <div className="pod-center">
+                <strong>{activeDesk.label}</strong>
+                <div className={'pod-status ' + st}>
+                  <i />
+                  {st === 'Free'
+                    ? `Available · ${room.floor}`
+                    : st === 'Restricted'
+                      ? `Women only · ${room.floor}`
+                      : st}
+                </div>
+                <div className="row wrap" style={{ justifyContent: 'center', marginTop: 6 }}>
+                  {activeDesk.reserved && <span className="pod-cat lady">Ladies Reserve Section</span>}
+                  {activeDesk.category === 'Cabin' && <span className="pod-cat cabin">Premium Cabin</span>}
+                  {activeDesk.category === 'Locker' && <span className="pod-cat locker">With Personal Locker</span>}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="pod-side"
+                disabled={!nextDesk}
+                onClick={() => nextDesk && setActiveId(nextDesk.id)}
+              >
+                {nextDesk ? `${nextDesk.label} ›` : ''}
+              </button>
+            </div>
+
+            {bottomRow.length > 0 && (
+              <div className="pod-nums">
+                {bottomRow.map((desk) => (
+                  <button
+                    type="button"
+                    key={'bn-' + desk.id}
+                    onClick={() => setActiveId(desk.id)}
+                    className={desk.id === activeDesk.id ? 'on' : ''}
+                  >
+                    {desk.label}
+                    {desk.id === activeDesk.id && <em />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {bottomRow.length > 0 && (
+            <div className="pod-chairs">
+              {bottomRow.map((desk) => (
+                <button
+                  type="button"
+                  key={'bc-' + desk.id}
+                  title={`Desk ${desk.label} · ${status(desk)}`}
+                  onClick={() => setActiveId(desk.id)}
+                  className="pod-cap bottom"
+                  style={{ background: capColor(desk) }}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Study hall preview card */}
+        <div className="pod-preview">
+          <img src="/reading-room.jpg" alt="Study hall interior" />
+          <div className="pod-pin">
+            <MapPin size={32} />
+          </div>
+          <span className="pod-360">
+            <RotateCw size={13} /> 360°
+          </span>
+        </div>
+
+        {/* Compact amenities strip */}
+        <div className="pod-amenities row wrap">
+          {activeDesk.socket && (
+            <span><Zap size={13} /> Power</span>
+          )}
+          <span><Lightbulb size={13} /> LED Lamp</span>
+          <span><Wifi size={13} /> WiFi</span>
+          {activeDesk.category === 'Locker' && (
+            <span><LockKeyhole size={13} /> Locker</span>
+          )}
+          <span><VolumeX size={13} /> 0dB Quiet</span>
+        </div>
+
+        {booking?.id && (
+          <div className="card row between wrap">
+            <Person id={booking.user} />
+            <div className="row wrap">
+              <Btn onClick={() => onDetails(booking)}>Booking details</Btn>
+              {!student && (
+                <Btn kind="danger" onClick={() => onVacate(booking, activeDesk)}>
+                  Vacate seat
+                </Btn>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom action dock */}
+      <div className="pod-dock between wrap">
+        <Btn icon={ArrowLeft} onClick={onBack}>
+          Back to seat map
+        </Btn>
+        <div className="row wrap">
+          {!student && !occ && (
+            <Btn icon={Wrench} onClick={() => onToggleMaint(activeDesk)}>
+              {activeDesk.maintenance ? 'Restore desk' : 'Maintenance'}
+            </Btn>
+          )}
+          {!unavailable && (
+            <Btn kind="primary" onClick={() => onBook(activeDesk)}>
+              Book Desk {activeDesk.label}
+            </Btn>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function MapView() {
   const { d, open, act, student } = useApp();
   const shifts = d.shifts.filter((x) => x.active);
   const [s, S] = useState(''),
     [date, D] = useState(d.today),
     [selected, C] = useState(''),
+    [podOpen, PO] = useState(false),
     [view, V] = useState('floor'),
     [zoom, Z] = useState(100);
   const cas = useRoomCascade(d.rooms, '');
@@ -407,9 +649,13 @@ export function MapView() {
   const c = room?.cells.find((x) => x.id === selected);
   const occ = c && d.busy.find((x) => x.seat === c.id && conflicts(x, test));
   const b = occ && find(d.bookings, occ.id);
+  const openDesk = (desk) => {
+    C(desk.id);
+    PO(true);
+  };
   return (
     <>
-      <Title title="Seat map" sub="Choose a room and shift to check availability.">
+      <Title title="Seat map" sub={podOpen ? 'Select a seat on the desk pod to book.' : 'Choose a room and desk to open its seat pod.'}>
         {!student && (
           <Btn icon={Plus} onClick={() => open('room')}>
             Add room
@@ -425,6 +671,29 @@ export function MapView() {
       </Title>
       {!room ? (
         <Empty>No rooms yet</Empty>
+      ) : podOpen && selected ? (
+        <DeskPodInspector
+          room={room}
+          initialSeatId={selected}
+          d={d}
+          shift={shift}
+          date={date}
+          student={student}
+          status={status}
+          onBack={() => PO(false)}
+          onBook={(desk) =>
+            open('book', { seat: desk.id, room: room.id, shift: shift?.id, start: date })
+          }
+          onDetails={(bk) => open('detail', bk)}
+          onVacate={(bk, desk) =>
+            open('confirm', bk, {
+              op: 'cancel',
+              title: 'Vacate desk',
+              label: 'Cancel booking and vacate Desk ' + desk.label + ' now?',
+            })
+          }
+          onToggleMaint={(desk) => act('toggleMaintenance', { seat: desk.id })}
+        />
       ) : (
         <>
           <div className="toolbar card">
@@ -479,7 +748,7 @@ export function MapView() {
                 <div>
                   <h2>{room.name}</h2>
                   <small>
-                    {room.building} · {room.floor} · {room.rows}×{room.cols}
+                    {room.building} · {room.floor} · {room.rows}×{room.cols} · Click any desk to open its seat pod
                   </small>
                 </div>
                 <div className="row wrap">
@@ -509,9 +778,9 @@ export function MapView() {
               </div>
               <Legend />
               {view === 'floor' ? (
-                <Floor {...{ room, selected, status, zoom }} headers choose={(x) => C(x.id)} />
+                <Floor {...{ room, selected, status, zoom }} headers choose={openDesk} />
               ) : (
-                <ClassicGrid {...{ room, selected, status }} choose={(x) => C(x.id)} />
+                <ClassicGrid {...{ room, selected, status }} choose={openDesk} />
               )}
               <small>
                 {room.cells.filter((x) => status(x) === 'Free').length} unrestricted desks available ·{' '}
