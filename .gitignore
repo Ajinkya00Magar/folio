@@ -12,3 +12,5 @@ dist/
 
 .vercel
 .env*
+
+older-version/

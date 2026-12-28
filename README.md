@@ -67,7 +67,7 @@ Copy .env.example to .env. Keep it outside source control. Use a **new** databas
 | FOLIO_DB | SQLite path, default data/folio.db |
 | MONGODB_URI | Overrides SQLite. Requires npm ci and MongoDB with transactions, such as a replica set. Use a fresh database for Folio. |
 | SMTP_URL and MAIL_FROM | Configure outbound SMTP for onboarding, reset links and message copies. In-app delivery works alone. The worker retries failed email up to five times. |
-| RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET | Enables hosted payment links under Student → Payments → Due. Start with test keys. The backend checks the provider reference, currency and amount before settlement. The receipt also has a manual settlement check. |
+| RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET | Optional fallback for **Owner → Admin platform subscription billing** (can be configured directly inside the app under **Admin → Libraries → Razorpay & billing**). Student payments to library owners are verified manually. |
 | APP_URL | Optional installation or store destination for the app access QR |
 
 Razorpay credentials apply to the deployment. Use that connector for libraries sharing a merchant account only. Per-branch UPI QR collection with manual verification works independently. Refunds must be sent using the original external payment channel. Subscription tiers in the platform panel are administrative labels. Automatic recurring platform billing is outside this build.

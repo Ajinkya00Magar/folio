@@ -114,7 +114,8 @@ export function seed(d: Data) {
   const rooms = ['Quiet Hall', 'Window Hall', 'Study Cabins'].map((name, n) => {
     let count = 0;
     const cells = Array.from({ length: 36 }, (_, i) => {
-      if (i % 9 === 4) return { type: i === 31 ? 'Door' : 'Aisle' };
+      const row = Math.floor(i / 9);
+      if (i % 9 === 4) return i === 31 ? { type: 'Door', label: 'Entry' } : { type: 'Aisle' };
       count++;
       return {
         type: 'Desk',
@@ -123,7 +124,9 @@ export function seed(d: Data) {
         reserved: count >= 30,
         maintenance: count === 28 && n !== 1,
         socket: true,
-        category: n === 2 ? 'Cabin' : 'Standard',
+        category: n === 2 ? 'Cabin' : count % 5 === 0 ? 'Locker' : 'Standard',
+        orientation:
+          row === 1 ? 'DOUBLE_TOP' : row === 2 ? 'DOUBLE_BOTTOM' : row === 0 ? 'SINGLE_NORTH' : 'SINGLE_SOUTH',
       };
     });
     return {

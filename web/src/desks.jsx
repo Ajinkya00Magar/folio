@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import {
   Armchair,
   Plus,
@@ -7,77 +7,93 @@ import {
   DoorOpen,
   Droplet,
   BookOpen,
-  ArrowUpRight,
-  UserRound,
+  Footprints,
+  BellRing,
+  Bath,
+  BrickWall,
   Wrench,
   Plug,
   Trash2,
   LockKeyhole,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+  LayoutGrid,
+  Map as MapIcon,
+  Hash,
+  CheckSquare,
+  Paintbrush,
+  MousePointerClick,
+  AlertTriangle,
+  Undo2,
+  Eraser,
 } from 'lucide-react';
-import { useApp, Btn, Field, Form, Title, cash, fmt, add, find, options, Empty, Person } from './ui';
+import {
+  useApp,
+  Btn,
+  Field,
+  Form,
+  Title,
+  cash,
+  fmt,
+  add,
+  find,
+  options,
+  Empty,
+  Person,
+  Badge,
+} from './ui';
 import { conflicts } from './overlap';
-const tools = {
+
+const FAC_ICON = {
   Door: DoorOpen,
+  Wall: BrickWall,
   Water: Droplet,
   Shelves: BookOpen,
-  Stairs: ArrowUpRight,
-  Reception: UserRound,
-  Restroom: UserRound,
+  Stairs: Footprints,
+  Reception: BellRing,
+  Restroom: Bath,
 };
+const ORIENTATIONS = [
+  ['SINGLE', 'Single (North)'],
+  ['SINGLE_NORTH', 'Facing North'],
+  ['SINGLE_SOUTH', 'Facing South'],
+  ['SINGLE_WEST', 'Facing West'],
+  ['SINGLE_EAST', 'Facing East'],
+  ['DOUBLE_TOP', 'Double · Top'],
+  ['DOUBLE_BOTTOM', 'Double · Bottom'],
+];
+const CHAIR_ROT = {
+  SINGLE: 0,
+  SINGLE_NORTH: 0,
+  DOUBLE_BOTTOM: 0,
+  SINGLE_SOUTH: 180,
+  DOUBLE_TOP: 180,
+  SINGLE_WEST: 270,
+  SINGLE_EAST: 90,
+};
+const CHAIR_IMG = {
+  Free: '/seats/chair-available.png',
+  Booked: '/seats/chair-occupied.png',
+  Held: '/seats/chair-reserved.png',
+  Restricted: '/seats/chair-reserved.png',
+  Maintenance: '/seats/chair-maintenance.png',
+  Selected: '/seats/chair-selected.png',
+};
+const CELL_TYPES = [
+  'Desk',
+  'Aisle',
+  'Empty',
+  'Door',
+  'Wall',
+  'Water',
+  'Stairs',
+  'Reception',
+  'Restroom',
+  'Shelves',
+];
 const modes = ['Cash', 'UPI', 'Card', 'Bank'];
-function Floor({ room, choose, selected, status, edit = false, drag }) {
-  return (
-    <div className="floor-scroll">
-      <div
-        className={'floor ' + (edit ? 'edit' : '')}
-        style={{
-          gridTemplateColumns: 'repeat(' + room.cols + ',minmax(0,1fr))',
-          minWidth: room.cols * 49,
-          maxWidth: room.cols * 92,
-        }}
-      >
-        {room.cells.map((c, i) => {
-          const state = status?.(c) || '',
-            I = tools[c.type],
-            active = selected === (edit ? i : c.id) && selected != null;
-          return (
-            <button
-              type="button"
-              key={i}
-              disabled={!edit && c.type !== 'Desk'}
-              title={c.label ? c.label + ' · ' + (c.reserved ? 'Women only · ' : '') + state : c.type}
-              aria-label={c.type === 'Desk' ? c.label + ' • ' + state : c.type}
-              aria-pressed={active}
-              draggable={edit}
-              onDragStart={(e) => e.dataTransfer.setData('text/plain', String(i))}
-              onDragOver={(e) => {
-                if (edit) e.preventDefault();
-              }}
-              onDrop={(e) => {
-                if (edit) {
-                  e.preventDefault();
-                  drag(+e.dataTransfer.getData('text/plain'), i);
-                }
-              }}
-              onClick={() => choose(edit ? i : c)}
-              className={['cell', c.type, state, active ? 'selected' : ''].join(' ')}
-            >
-              {I ? (
-                <I size={18} />
-              ) : c.type === 'Desk' ? (
-                <>
-                  <span>{c.label}</span>
-                  {c.reserved && <LockKeyhole size={10} />}
-                  {c.maintenance && <Wrench size={11} />}
-                </>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
+
 function chooseStatus(d, c, criteria, except) {
   if (c.type !== 'Desk') return '';
   if (c.maintenance) return 'Maintenance';
@@ -86,26 +102,301 @@ function chooseStatus(d, c, criteria, except) {
   );
   return b ? (b.state === 'Requested' ? 'Held' : 'Booked') : c.reserved ? 'Restricted' : 'Free';
 }
-function Legend() {
+
+function Floor({
+  room,
+  choose,
+  selected,
+  multiSel,
+  status,
+  edit = false,
+  drag,
+  headers = false,
+  zoom = 100,
+  onHeaderClick,
+  dupLabels,
+}) {
+  const cellSize = Math.round(62 * (zoom / 100));
+  const showLabels = cellSize >= 50;
+  const rows = Array.from({ length: room.rows }, (_, r) => r);
+  const cols = Array.from({ length: room.cols }, (_, c) => c);
+
   return (
-    <div className="legend">
-      {['Free', 'Booked', 'Held', 'Restricted', 'Maintenance', 'Selected'].map((x) => (
-        <span key={x}>
-          <i className={x} />
-          {x}
-        </span>
+    <div className="floor-scroll">
+      <div
+        className={'matrix-wrap ' + (edit ? 'edit' : '')}
+        style={{
+          gridTemplateColumns: (headers ? '30px ' : '') + `repeat(${room.cols}, ${cellSize}px)`,
+        }}
+      >
+        {headers && <div className="mh-corner" />}
+        {headers &&
+          cols.map((c) => (
+            <button
+              type="button"
+              key={'ch-' + c}
+              className="mh-btn"
+              title={edit ? `Click to delete column C${c + 1}` : `Column C${c + 1}`}
+              onClick={() => onHeaderClick?.('col', c)}
+            >
+              C{c + 1}
+            </button>
+          ))}
+        {rows.map((r) => (
+          <>
+            {headers && (
+              <button
+                type="button"
+                key={'rh-' + r}
+                className="mh-btn"
+                title={edit ? `Row R${r + 1}` : `Row R${r + 1}`}
+                onClick={() => onHeaderClick?.('row', r)}
+              >
+                R{r + 1}
+              </button>
+            )}
+            {cols.map((col) => {
+              const i = r * room.cols + col;
+              const c = room.cells[i] || { type: 'Empty' };
+              const state = status?.(c) || (c.type === 'Desk' ? (c.maintenance ? 'Maintenance' : c.reserved ? 'Restricted' : 'Free') : '');
+              const I = FAC_ICON[c.type];
+              const isMulti = multiSel?.has(i);
+              const active = (selected === (edit ? i : c.id) && selected != null) || isMulti;
+              const rot = CHAIR_ROT[c.orientation || 'SINGLE'] ?? 0;
+              const isDouble = c.orientation === 'DOUBLE_TOP' || c.orientation === 'DOUBLE_BOTTOM';
+              const isDup = c.type === 'Desk' && dupLabels?.has(String(c.label || '').toUpperCase());
+              const chairSrc = active && !edit ? CHAIR_IMG.Selected : CHAIR_IMG[state] || CHAIR_IMG.Free;
+              return (
+                <button
+                  type="button"
+                  key={'cell-' + i}
+                  disabled={!edit && c.type !== 'Desk'}
+                  title={
+                    c.type === 'Desk'
+                      ? `${c.label || '(no #)'} · ${c.category || 'Standard'}${c.reserved ? ' · Women only' : ''}${c.socket ? ' · Power' : ''} · ${state}`
+                      : c.label
+                        ? `${c.type}: ${c.label}`
+                        : c.type
+                  }
+                  aria-label={c.type === 'Desk' ? `${c.label} • ${state}` : c.type}
+                  aria-pressed={active}
+                  draggable={edit}
+                  style={{ width: cellSize, height: cellSize }}
+                  onDragStart={(e) => e.dataTransfer.setData('text/plain', String(i))}
+                  onDragOver={(e) => {
+                    if (edit) e.preventDefault();
+                  }}
+                  onDrop={(e) => {
+                    if (edit) {
+                      e.preventDefault();
+                      drag?.(+e.dataTransfer.getData('text/plain'), i);
+                    }
+                  }}
+                  onClick={() => choose(edit ? i : c)}
+                  className={[
+                    'cell',
+                    'mcell',
+                    c.type,
+                    state,
+                    active ? 'selected' : '',
+                    isMulti ? 'multi' : '',
+                    isDup ? 'dup' : '',
+                    isDouble ? 'double' : '',
+                  ].join(' ')}
+                >
+                  {c.type === 'Desk' ? (
+                    <>
+                      <img
+                        src={chairSrc}
+                        alt=""
+                        draggable={false}
+                        className="chair-img"
+                        style={{ transform: `rotate(${rot}deg)` }}
+                      />
+                      <span className="desk-num">{c.label || '?'}</span>
+                      <span className="desk-badges">
+                        {c.reserved && (
+                          <i className="b-lady" title="Women only">
+                            L
+                          </i>
+                        )}
+                        {c.category === 'Cabin' && (
+                          <i className="b-cabin" title="Cabin">
+                            P
+                          </i>
+                        )}
+                        {c.category === 'Locker' && (
+                          <i className="b-locker" title="Locker">
+                            K
+                          </i>
+                        )}
+                      </span>
+                      {c.maintenance && <Wrench size={11} className="desk-maint" />}
+                      {c.socket && !c.maintenance && <Plug size={9} className="desk-sock" />}
+                      {isDouble && <span className="double-dot" title="Double table" />}
+                    </>
+                  ) : I ? (
+                    <span className="fac-inner">
+                      <I size={showLabels ? 16 : 14} />
+                      {showLabels && c.label ? (
+                        <small>{c.label}</small>
+                      ) : showLabels ? (
+                        <small>{c.type}</small>
+                      ) : null}
+                    </span>
+                  ) : c.type === 'Aisle' && showLabels && c.label ? (
+                    <small className="aisle-lbl">{c.label}</small>
+                  ) : null}
+                </button>
+              );
+            })}
+          </>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Legend() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="legend-wrap">
+      <div className="legend">
+        {['Free', 'Booked', 'Held', 'Restricted', 'Maintenance', 'Selected'].map((x) => (
+          <span key={x}>
+            <i className={x} />
+            {x}
+          </span>
+        ))}
+        <button type="button" className="link" onClick={() => setOpen((o) => !o)}>
+          {open ? 'Hide badges' : 'Badges & icons'}
+        </button>
+      </div>
+      {open && (
+        <div className="legend-extra hint">
+          <span><b className="badge-dot b-lady">L</b> Women only</span>
+          <span><b className="badge-dot b-cabin">P</b> Cabin</span>
+          <span><b className="badge-dot b-locker">K</b> With locker</span>
+          <span><Plug size={12} /> Power outlet</span>
+          <span><span className="double-dot inline" /> Double-sided table</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ZoomBar({ zoom, setZoom }) {
+  return (
+    <div className="row zoom-bar">
+      <Btn
+        kind="plain"
+        icon={ZoomOut}
+        title="Zoom out"
+        onClick={() => setZoom((z) => Math.max(65, z - 15))}
+      />
+      <small>{zoom}%</small>
+      <Btn
+        kind="plain"
+        icon={ZoomIn}
+        title="Zoom in"
+        onClick={() => setZoom((z) => Math.min(140, z + 15))}
+      />
+      <Btn kind="plain" icon={Maximize2} title="Fit / reset zoom" onClick={() => setZoom(100)}>
+        Fit
+      </Btn>
+    </div>
+  );
+}
+
+function ClassicGrid({ room, status, selected, choose }) {
+  const desks = room.cells.filter((c) => c.type === 'Desk');
+  const groups = new Map();
+  for (const desk of desks) {
+    const key = String(desk.label || '?').replace(/\d+$/, '') || 'Desks';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(desk);
+  }
+  return (
+    <div className="stack">
+      {[...groups.entries()].map(([grp, list]) => (
+        <div key={grp} className="stack">
+          <h5>Section {grp}</h5>
+          <div className="classic-grid">
+            {list.map((c) => {
+              const st = status(c);
+              const act = selected === c.id;
+              return (
+                <button
+                  type="button"
+                  key={c.id}
+                  className={['classic-tile', st, act ? 'selected' : ''].join(' ')}
+                  onClick={() => choose(c)}
+                >
+                  <img
+                    src={act ? CHAIR_IMG.Selected : CHAIR_IMG[st] || CHAIR_IMG.Free}
+                    alt=""
+                    className="chair-img-sm"
+                  />
+                  <b>{c.label}</b>
+                  <small>{st}</small>
+                  <span className="desk-badges inline">
+                    {c.reserved && <i className="b-lady">L</i>}
+                    {c.category === 'Cabin' && <i className="b-cabin">P</i>}
+                    {c.category === 'Locker' && <i className="b-locker">K</i>}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       ))}
     </div>
   );
 }
+
+function useRoomCascade(rooms, initialRoomId) {
+  const initial = rooms.find((x) => x.id === initialRoomId) || rooms[0];
+  const [bldg, setBldg] = useState(initial?.building || '');
+  const [floor, setFloor] = useState(initial?.floor || '');
+  const [roomId, setRoomId] = useState(initial?.id || '');
+  const buildings = [...new Set(rooms.map((x) => x.building))];
+  const curBldg = buildings.includes(bldg) ? bldg : buildings[0] || '';
+  const floors = [...new Set(rooms.filter((x) => x.building === curBldg).map((x) => x.floor))];
+  const curFloor = floors.includes(floor) ? floor : floors[0] || '';
+  const matchingRooms = rooms.filter((x) => x.building === curBldg && x.floor === curFloor);
+  const room = matchingRooms.find((x) => x.id === roomId) || matchingRooms[0] || rooms[0];
+  return {
+    buildings,
+    floors,
+    matchingRooms,
+    curBldg,
+    curFloor,
+    room,
+    setBldg: (b) => {
+      setBldg(b);
+      const first = rooms.find((x) => x.building === b);
+      setFloor(first?.floor || '');
+      setRoomId(first?.id || '');
+    },
+    setFloor: (f) => {
+      setFloor(f);
+      const first = rooms.find((x) => x.building === curBldg && x.floor === f);
+      setRoomId(first?.id || '');
+    },
+    setRoomId,
+  };
+}
+
 export function MapView() {
-  const { d, open, student } = useApp();
+  const { d, open, act, student } = useApp();
   const shifts = d.shifts.filter((x) => x.active);
   const [s, S] = useState(''),
-    [r, R] = useState(''),
     [date, D] = useState(d.today),
-    [selected, C] = useState('');
-  const room = d.rooms.find((x) => x.id === r) || d.rooms[0],
+    [selected, C] = useState(''),
+    [view, V] = useState('floor'),
+    [zoom, Z] = useState(100);
+  const cas = useRoomCascade(d.rooms, '');
+  const room = cas.room,
     shift = shifts.find((x) => x.id === s) || shifts[0];
   const test = {
     ...(shift || { startTime: '00:00', endTime: '00:00' }),
@@ -137,14 +428,42 @@ export function MapView() {
       ) : (
         <>
           <div className="toolbar card">
+            {cas.buildings.length > 1 && (
+              <Field
+                label="Building"
+                value={cas.curBldg}
+                set={(v) => {
+                  cas.setBldg(v);
+                  C('');
+                }}
+                choices={cas.buildings}
+              />
+            )}
+            {cas.floors.length > 1 && (
+              <Field
+                label="Floor"
+                value={cas.curFloor}
+                set={(v) => {
+                  cas.setFloor(v);
+                  C('');
+                }}
+                choices={cas.floors}
+              />
+            )}
             <Field
-              label="Building · floor · room"
+              label="Room"
               value={room.id}
               set={(v) => {
-                R(v);
+                cas.setRoomId(v);
                 C('');
               }}
-              choices={options(d.rooms, (x) => x.building + ' · ' + x.floor + ' · ' + x.name)}
+              choices={options(
+                cas.matchingRooms,
+                (x) =>
+                  (cas.buildings.length === 1 ? x.building + ' · ' : '') +
+                  (cas.floors.length === 1 ? x.floor + ' · ' : '') +
+                  x.name,
+              )}
             />
             <Field label="Date" value={date} type="date" min={d.today} set={D} />
             <Field
@@ -155,17 +474,45 @@ export function MapView() {
             />
           </div>
           <div className="split floorlayout">
-            <section className="card">
-              <div className="between">
-                <h2>{room.name}</h2>
-                {!student && (
-                  <Btn icon={Pencil} onClick={() => open('room', room)}>
-                    Edit layout
-                  </Btn>
-                )}
+            <section className="card stack">
+              <div className="between wrap">
+                <div>
+                  <h2>{room.name}</h2>
+                  <small>
+                    {room.building} · {room.floor} · {room.rows}×{room.cols}
+                  </small>
+                </div>
+                <div className="row wrap">
+                  <div className="seg">
+                    <button
+                      type="button"
+                      className={view === 'floor' ? 'on' : ''}
+                      onClick={() => V('floor')}
+                    >
+                      <MapIcon size={14} /> Floor plan
+                    </button>
+                    <button
+                      type="button"
+                      className={view === 'grid' ? 'on' : ''}
+                      onClick={() => V('grid')}
+                    >
+                      <LayoutGrid size={14} /> Grid view
+                    </button>
+                  </div>
+                  {view === 'floor' && <ZoomBar zoom={zoom} setZoom={Z} />}
+                  {!student && (
+                    <Btn icon={Pencil} onClick={() => open('room', room)}>
+                      Edit layout
+                    </Btn>
+                  )}
+                </div>
               </div>
               <Legend />
-              <Floor {...{ room, selected, status }} choose={(x) => C(x.id)} />
+              {view === 'floor' ? (
+                <Floor {...{ room, selected, status, zoom }} headers choose={(x) => C(x.id)} />
+              ) : (
+                <ClassicGrid {...{ room, selected, status }} choose={(x) => C(x.id)} />
+              )}
               <small>
                 {room.cells.filter((x) => status(x) === 'Free').length} unrestricted desks available ·{' '}
                 {room.cells.filter((x) => x.type === 'Desk').length} total
@@ -178,16 +525,33 @@ export function MapView() {
                     <Armchair />
                     <h2>Desk {c.label}</h2>
                   </div>
-                  <b>{status(c)}</b>
+                  <Badge>{status(c)}</Badge>
                   <p>
                     {c.category}
+                    {c.orientation && c.orientation !== 'SINGLE' ? ' · ' + c.orientation.replace('_', ' ') : ''}
                     {c.socket ? ' · Power outlet' : ''}
                     {c.reserved ? ' · Women only' : ''}
                   </p>
                   {b?.id && (
                     <>
                       <Person id={b.user} />
-                      <Btn onClick={() => open('detail', b)}>Booking details</Btn>
+                      <div className="row wrap">
+                        <Btn onClick={() => open('detail', b)}>Booking details</Btn>
+                        {!student && (
+                          <Btn
+                            kind="danger"
+                            onClick={() =>
+                              open('confirm', b, {
+                                op: 'cancel',
+                                title: 'Vacate desk',
+                                label: 'Cancel booking and vacate Desk ' + c.label + ' now?',
+                              })
+                            }
+                          >
+                            Vacate seat
+                          </Btn>
+                        )}
+                      </div>
                     </>
                   )}
                   {!occ && !c.maintenance && (
@@ -198,6 +562,14 @@ export function MapView() {
                       }
                     >
                       Book this desk
+                    </Btn>
+                  )}
+                  {!student && !occ && (
+                    <Btn
+                      icon={Wrench}
+                      onClick={() => act('toggleMaintenance', { seat: c.id })}
+                    >
+                      {c.maintenance ? 'Restore from maintenance' : 'Mark under maintenance'}
                     </Btn>
                   )}
                 </>
@@ -221,7 +593,7 @@ export function MapView() {
                       </div>
                     ))}
                   </div>
-                  <small>Choose a numbered desk to see its details and booking options.</small>
+                  <small>Choose a numbered desk to see its details, booking, and quick controls.</small>
                 </>
               )}
               {d.lib.chart && (
@@ -236,17 +608,27 @@ export function MapView() {
     </>
   );
 }
+
 export function Book({ kind, data }) {
   const { d, student, act, open, go } = useApp(),
     renew = kind === 'renew',
     move = kind === 'transfer';
   const shifts = d.shifts.filter((x) => x.active),
     plans = d.plans.filter((p) => p.active && shifts.some((s) => s.id === p.shift));
+  const initRoom =
+    data.room || d.rooms.find((r) => r.cells.some((c) => c.id === data.seat))?.id || d.rooms[0]?.id;
+  const cas = useRoomCascade(d.rooms, initRoom);
+  const [zoom, Z] = useState(85);
   const [v, V] = useState({
-    room:
-      data.room || d.rooms.find((r) => r.cells.some((c) => c.id === data.seat))?.id || d.rooms[0]?.id,
+    room: initRoom,
     seat: data.seat || '',
     user: student ? d.me.id : data.user || '',
+    newStudent: false,
+    studentName: '',
+    studentPhone: '',
+    studentEmail: '',
+    studentGender: 'Unspecified',
+    studentPassword: '',
     start: renew
       ? data.end >= d.today
         ? add(data.end, 1)
@@ -257,27 +639,35 @@ export function Book({ kind, data }) {
     plan: plans.find((p) => p.id === data.planId || p.shift === data.shift)?.id || plans[0]?.id,
     mode: 'Cash',
     discount: 0,
+    lockerAmount: 0,
   });
   const set = (k, val) => V((o) => ({ ...o, [k]: val }));
   const plan = find(plans, v.plan),
     s = move ? data : find(shifts, plan.shift),
-    room = find(d.rooms, v.room);
+    room = find(d.rooms, cas.room?.id || v.room);
   const days = move ? 1 + (Date.parse(data.end) - Date.parse(data.start)) / 86400000 : plan.days;
   const end = add(v.start, days - 1),
     test = { ...s, start: v.start || d.today, end: end || d.today };
   const seat = find(room.cells || [], v.seat);
   const status = (c) => chooseStatus(d, c, test, move ? data.id : null);
-  const reg = d.bookings.some(
-    (b) => b.user === v.user && !['Cancelled', 'Rejected', 'Lapsed'].includes(b.status),
-  )
-    ? 0
-    : d.lib.fee;
-  const price = Math.max(0, plan.price - Math.round(100 * Number(v.discount || 0))),
+  const reg = v.newStudent
+    ? d.lib.fee
+    : d.bookings.some(
+          (b) => b.user === v.user && !['Cancelled', 'Rejected', 'Lapsed'].includes(b.status),
+        )
+      ? 0
+      : d.lib.fee;
+  const lockerFee = Math.round(100 * Number(v.lockerAmount || 0));
+  const price = Math.max(0, plan.price + lockerFee - Math.round(100 * Number(v.discount || 0))),
     part = v.partial ? Math.round(100 * Number(v.paid || 0)) : price;
+  const effectiveGender = v.newStudent ? v.studentGender : find(d.students, v.user).gender;
   const valid =
     seat.id &&
     !['Maintenance', 'Held', 'Booked'].includes(status(seat)) &&
-    (!seat.reserved || find(d.students, v.user).gender === 'Female');
+    (!seat.reserved || effectiveGender === 'Female');
+  const hasStudent = v.newStudent
+    ? !!(v.studentName.trim() && /^\d{10}$/.test(v.studentPhone))
+    : !!v.user;
   const f = (k, label, props) => <Field {...{ label, value: v[k], set: (x) => set(k, x), ...props }} />;
   if (!room.id || (!move && !plan.id))
     return (
@@ -295,27 +685,68 @@ export function Book({ kind, data }) {
             ? 'Request approval'
             : renew
               ? 'Renew & collect'
-              : 'Confirm booking'
+              : v.newStudent
+                ? 'Create student & book'
+                : 'Confirm booking'
       }
-      disabled={!valid || !v.user}
+      disabled={!valid || !hasStudent}
       submit={() =>
-        act(kind, { ...v, id: data.id, paid: student ? 0 : part / 100 }, (r) =>
+        act(kind, { ...v, room: room.id, id: data.id, paid: student ? 0 : part / 100 }, (r) =>
           open('detail', { id: r.id || data.id }),
         )
       }
     >
       {!student && !renew && !move ? (
-        f('user', 'Student', {
-          wide: true,
-          required: true,
-          choices: [
-            ['', 'Choose a student'],
-            ...options(
-              d.students.filter((x) => x.active),
-              (u) => u.name + ' · ' + u.phone,
-            ),
-          ],
-        })
+        <>
+          <div className="wide seg">
+            <button
+              type="button"
+              className={!v.newStudent ? 'on' : ''}
+              onClick={() => set('newStudent', false)}
+            >
+              Existing student
+            </button>
+            <button
+              type="button"
+              className={v.newStudent ? 'on' : ''}
+              onClick={() => set('newStudent', true)}
+            >
+              + Walk-in student
+            </button>
+          </div>
+          {!v.newStudent ? (
+            f('user', 'Student', {
+              wide: true,
+              required: true,
+              choices: [
+                ['', 'Choose a student'],
+                ...options(
+                  d.students.filter((x) => x.active),
+                  (u) => u.name + ' · ' + u.phone,
+                ),
+              ],
+            })
+          ) : (
+            <>
+              {f('studentName', 'Full name', { required: true })}
+              {f('studentPhone', 'Mobile (10 digits)', {
+                type: 'tel',
+                pattern: '[0-9]{10}',
+                required: true,
+              })}
+              {f('studentEmail', 'Email (optional)', { type: 'email' })}
+              {f('studentGender', 'Gender', {
+                choices: ['Unspecified', 'Female', 'Male', 'Other'],
+              })}
+              {f('studentPassword', 'Portal password (optional)', {
+                type: 'password',
+                minLength: 8,
+                placeholder: 'Leave blank to issue reset link later',
+                wide: true,
+              })}
+            </>
+          )}
+        </>
       ) : (
         <div className="wide">
           <Person id={v.user} />
@@ -347,16 +778,42 @@ export function Book({ kind, data }) {
       </div>
       {!renew && (
         <>
+          {cas.buildings.length > 1 && (
+            <Field
+              label="Building"
+              value={cas.curBldg}
+              set={(x) => {
+                cas.setBldg(x);
+                set('seat', '');
+              }}
+              choices={cas.buildings}
+            />
+          )}
           <Field
             label="Room"
-            wide
-            choices={options(d.rooms, (x) => x.name + ' · ' + x.floor)}
+            wide={cas.buildings.length <= 1}
+            choices={options(
+              cas.matchingRooms,
+              (x) => x.building + ' · ' + x.floor + ' · ' + x.name,
+            )}
             value={room.id}
-            set={(r) => V({ ...v, room: r, seat: '' })}
+            set={(r) => {
+              cas.setRoomId(r);
+              V((o) => ({ ...o, room: r, seat: '' }));
+            }}
           />
-          <div className="wide">
-            <Legend />
-            <Floor room={room} selected={v.seat} status={status} choose={(c) => set('seat', c.id)} />
+          <div className="wide stack">
+            <div className="between wrap">
+              <Legend />
+              <ZoomBar zoom={zoom} setZoom={Z} />
+            </div>
+            <Floor
+              room={room}
+              selected={v.seat}
+              status={status}
+              zoom={zoom}
+              choose={(c) => set('seat', c.id)}
+            />
             {d.lib.chart && (
               <details>
                 <summary>Room diagram</summary>
@@ -377,10 +834,11 @@ export function Book({ kind, data }) {
         <>
           {!student && (
             <>
+              {f('lockerAmount', 'Locker fee (₹)', { type: 'number', min: 0, step: '.01' })}
               {f('discount', 'Discount (₹)', {
                 type: 'number',
                 min: 0,
-                max: plan.price / 100,
+                max: (plan.price + lockerFee) / 100,
                 step: '.01',
               })}
               {f('mode', 'Payment method', { choices: modes })}
@@ -393,7 +851,7 @@ export function Book({ kind, data }) {
                 Part payment / pay later
               </label>
               {v.partial ? (
-                f('paid', 'Plan amount paid now (₹)', {
+                f('paid', 'Amount paid now (₹)', {
                   type: 'number',
                   min: 0,
                   max: price / 100,
@@ -410,8 +868,13 @@ export function Book({ kind, data }) {
           {f('notes', 'Notes', { wide: true })}
           <div className="wide bill">
             <span>
-              Plan <b>{cash(price)}</b>
+              Plan <b>{cash(plan.price)}</b>
             </span>
+            {lockerFee > 0 && (
+              <span>
+                Locker <b>{cash(lockerFee)}</b>
+              </span>
+            )}
             <span>
               Registration <b>{cash(reg)}</b>
             </span>
@@ -435,6 +898,7 @@ export function Book({ kind, data }) {
     </Form>
   );
 }
+
 export function LayoutEditor({ room }) {
   const { act, open, toast } = useApp();
   const [r, R] = useState({
@@ -445,45 +909,218 @@ export function LayoutEditor({ room }) {
     cols: 9,
     ...room,
   });
-  const [tool, T] = useState('Desk'),
-    [prefix, P] = useState('A'),
-    [sel, S] = useState(null),
-    [undo, U] = useState([]);
+  const [mode, M] = useState('paint'); // 'edit' | 'multi' | 'paint'
+  const [tool, T] = useState('Desk');
+  const [prefix, P] = useState('A');
+  const [autoStart, AS] = useState(1);
+  const [zeroPad, ZP] = useState(true);
+  const [nextNum, NN] = useState(1);
+  const [sel, S] = useState(null);
+  const [multi, MS] = useState(() => new Set());
+  const [undo, U] = useState([]);
+  const [zoom, Z] = useState(90);
+  const [bulk, BK] = useState({ type: '', orientation: '', category: '', label: '' });
+
   const cells = r.cells || Array.from({ length: r.rows * r.cols }, () => ({ type: 'Aisle' }));
-  function apply(list) {
-    U([...undo.slice(-29), cells]);
-    R({ ...r, cells: list });
+  function apply(list, newRows = r.rows, newCols = r.cols) {
+    U([...undo.slice(-29), { cells, rows: r.rows, cols: r.cols }]);
+    R({ ...r, rows: newRows, cols: newCols, cells: list });
   }
-  function cell(c, i) {
+
+  const dupLabels = useMemo(() => {
+    const counts = new Map();
+    for (const c of cells) {
+      if (c.type === 'Desk' && c.label) {
+        const k = String(c.label).trim().toUpperCase();
+        counts.set(k, (counts.get(k) || 0) + 1);
+      }
+    }
+    return new Set([...counts.entries()].filter(([, n]) => n > 1).map(([k]) => k));
+  }, [cells]);
+
+  const fmtNum = (n) => prefix.toUpperCase() + (zeroPad ? String(n).padStart(2, '0') : String(n));
+  function makeDesk(n) {
     return {
-      ...c,
       type: 'Desk',
-      label: prefix + String(i + 1).padStart(2, '0'),
+      label: fmtNum(n),
       socket: true,
       category: 'Standard',
+      orientation: 'SINGLE',
     };
   }
-  function paint(i) {
+
+  function resize(where, kind = 'Aisle') {
+    const { rows, cols } = r;
+    if ((where === 'top' || where === 'bottom') && rows >= 30)
+      return toast('Maximum 30 rows reached.');
+    if ((where === 'left' || where === 'right') && cols >= 30)
+      return toast('Maximum 30 columns reached.');
+    if (where === 'top') {
+      const add = Array.from({ length: cols }, () => ({ type: kind }));
+      apply([...add, ...cells], rows + 1, cols);
+    } else if (where === 'bottom') {
+      const add = Array.from({ length: cols }, () => ({ type: kind }));
+      apply([...cells, ...add], rows + 1, cols);
+    } else if (where === 'left') {
+      const next = [];
+      for (let y = 0; y < rows; y++) {
+        next.push({ type: kind }, ...cells.slice(y * cols, y * cols + cols));
+      }
+      apply(next, rows, cols + 1);
+    } else if (where === 'right') {
+      const next = [];
+      for (let y = 0; y < rows; y++) {
+        next.push(...cells.slice(y * cols, y * cols + cols), { type: kind });
+      }
+      apply(next, rows, cols + 1);
+    }
+    MS(new Set());
+    S(null);
+  }
+
+  function handleHeader(kind, idx) {
+    if (mode === 'multi' && kind === 'row') {
+      const next = new Set(multi);
+      for (let c = 0; c < r.cols; c++) next.add(idx * r.cols + c);
+      MS(next);
+      return;
+    }
+    if (kind === 'row' && r.rows <= 1) return toast('At least 1 row required.');
+    if (kind === 'col' && r.cols <= 1) return toast('At least 1 column required.');
+    const label = kind === 'row' ? `row R${idx + 1}` : `column C${idx + 1}`;
+    if (!window.confirm(`Delete ${label}? Active bookings on removed desks will block saving.`))
+      return;
+    if (kind === 'row') {
+      const next = cells.filter((_, i) => Math.floor(i / r.cols) !== idx);
+      apply(next, r.rows - 1, r.cols);
+    } else {
+      const next = cells.filter((_, i) => i % r.cols !== idx);
+      apply(next, r.rows, r.cols - 1);
+    }
+    MS(new Set());
+    S(null);
+  }
+
+  function clickCell(i) {
+    if (mode === 'edit') {
+      S(i);
+      return;
+    }
+    if (mode === 'multi') {
+      const next = new Set(multi);
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      MS(next);
+      S(i);
+      return;
+    }
+    // Paint mode
     S(i);
-    if (tool === 'Inspect') return;
     const c = cells[i];
+    if (tool === 'Number +1') {
+      if (c.type !== 'Desk') return toast('Click a desk to number it.');
+      apply(cells.map((x, j) => (j === i ? { ...c, label: fmtNum(nextNum) } : x)));
+      NN(nextNum + 1);
+      return;
+    }
+    if (tool === 'Erase #') {
+      if (c.type !== 'Desk') return toast('Click a desk to erase its number.');
+      apply(cells.map((x, j) => (j === i ? { ...c, label: '' } : x)));
+      return;
+    }
     if (['Maintenance', 'Women only'].includes(tool)) {
       if (c.type !== 'Desk') return toast('Choose a desk first.');
       const k = tool === 'Maintenance' ? 'maintenance' : 'reserved';
       apply(cells.map((x, j) => (j === i ? { ...c, [k]: !c[k] } : x)));
-    } else {
-      let n = 0;
-      while (cells.some((c) => c.label === cell({}, n).label)) n++;
-      apply(
-        cells.map((x, j) =>
-          i !== j ? x : tool === 'Desk' ? (c.type === 'Desk' ? c : cell({}, n)) : { type: tool },
-        ),
-      );
+      return;
     }
+    let n = 1;
+    while (cells.some((x) => x.label === fmtNum(n))) n++;
+    apply(
+      cells.map((x, j) =>
+        i !== j ? x : tool === 'Desk' ? (c.type === 'Desk' ? c : makeDesk(n)) : { type: tool },
+      ),
+    );
   }
+
   function patch(k, v) {
     apply(cells.map((c, i) => (i === sel ? { ...c, [k]: v } : c)));
   }
+
+  function applyBulk(extra = {}) {
+    if (!multi.size) return toast('Select cells first.');
+    let count = autoStart;
+    const next = cells.map((c, i) => {
+      if (!multi.has(i)) return c;
+      if (extra.clear) return { type: 'Empty' };
+      const targetType = bulk.type || c.type;
+      if (targetType !== 'Desk')
+        return { type: targetType, ...(bulk.label ? { label: bulk.label } : {}) };
+      const base =
+        c.type === 'Desk'
+          ? { ...c }
+          : {
+              ...makeDesk(count++),
+            };
+      if (bulk.orientation) base.orientation = bulk.orientation;
+      if (bulk.category) base.category = bulk.category;
+      if (extra.reserved !== undefined) base.reserved = extra.reserved;
+      if (extra.maintenance !== undefined) base.maintenance = extra.maintenance;
+      if (extra.socket !== undefined) base.socket = extra.socket;
+      return base;
+    });
+    apply(next);
+    toast(`Updated ${multi.size} cells`);
+  }
+
+  function autoNumber() {
+    let n = Math.max(1, Number(autoStart) || 1);
+    apply(
+      cells.map((c) => (c.type === 'Desk' ? { ...c, label: fmtNum(n++) } : c)),
+    );
+    toast(`Numbered ${n - (Number(autoStart) || 1)} desks`);
+  }
+
+  function clearNumbers() {
+    apply(cells.map((c) => (c.type === 'Desk' ? { ...c, label: '' } : c)));
+  }
+
+  function applyTemplate(name) {
+    const { rows, cols } = r;
+    let count = 1;
+    if (name === 'fill') {
+      apply(
+        cells.map((_, i) =>
+          cols >= 5 && i % cols === Math.floor(cols / 2) ? { type: 'Aisle' } : makeDesk(count++),
+        ),
+      );
+    } else if (name === 'ladies') {
+      apply(
+        cells.map((_, i) => {
+          const row = Math.floor(i / cols);
+          const col = i % cols;
+          if (cols >= 5 && col === Math.floor(cols / 2))
+            return { type: row === rows - 1 ? 'Door' : 'Aisle', label: row === rows - 1 ? 'Entry' : '' };
+          const d = makeDesk(count++);
+          if (row === 0) d.reserved = true;
+          return d;
+        }),
+      );
+    } else if (name === 'dual') {
+      const a1 = Math.floor(cols / 3);
+      const a2 = Math.floor((cols * 2) / 3);
+      apply(
+        cells.map((_, i) => {
+          const col = i % cols;
+          if (cols >= 6 && (col === a1 || col === a2)) return { type: 'Aisle' };
+          return makeDesk(count++);
+        }),
+      );
+    } else if (name === 'clear') {
+      apply(Array.from({ length: rows * cols }, () => ({ type: 'Empty' })));
+    }
+  }
+
   const c = cells[sel];
   return (
     <Form
@@ -515,75 +1152,167 @@ export function LayoutEditor({ room }) {
         ['rows', 'cols'].map((k) => (
           <Field
             key={k}
-            label={k === 'rows' ? 'Rows' : 'Columns'}
+            label={k === 'rows' ? 'Rows (1–30)' : 'Columns (1–30)'}
             type="number"
             min={1}
-            max={24}
+            max={30}
             value={r[k]}
             set={(v) => {
-              R({ ...r, [k]: Math.max(1, Math.min(+v, 24)), cells: null });
+              R({ ...r, [k]: Math.max(1, Math.min(+v, 30)), cells: null });
               U([]);
               S(null);
+              MS(new Set());
             }}
           />
         ))}
       <div className="wide stack">
-        <div className="row wrap">
-          <Field
-            label="Tool"
-            choices={[
-              'Inspect',
-              'Desk',
-              'Aisle',
-              'Wall',
-              'Door',
-              'Water',
-              'Stairs',
-              'Reception',
-              'Restroom',
-              'Shelves',
-              'Maintenance',
-              'Women only',
-            ]}
-            set={T}
-            value={tool}
-          />
-          {!room.id && (
+        {dupLabels.size > 0 && (
+          <div className="error row">
+            <AlertTriangle size={16} /> Duplicate desk numbers: {[...dupLabels].join(', ')}
+          </div>
+        )}
+        <div className="between wrap">
+          <div className="seg">
+            {[
+              ['edit', 'Edit', MousePointerClick],
+              ['multi', 'Multi-select', CheckSquare],
+              ['paint', 'Paint', Paintbrush],
+            ].map(([k, lbl, I]) => (
+              <button type="button" key={k} className={mode === k ? 'on' : ''} onClick={() => M(k)}>
+                <I size={14} /> {lbl}
+              </button>
+            ))}
+          </div>
+          <div className="row wrap">
+            <ZoomBar zoom={zoom} setZoom={Z} />
             <Btn
-              icon={Plus}
+              icon={Undo2}
+              disabled={!undo.length}
               onClick={() => {
-                let count = 0;
-                apply(
-                  cells.map((c, i) =>
-                    r.cols >= 5 && i % r.cols === Math.floor(r.cols / 2)
-                      ? { type: 'Aisle' }
-                      : cell({}, count++),
-                  ),
-                );
+                const prev = undo.at(-1);
+                R({ ...r, cells: prev.cells, rows: prev.rows, cols: prev.cols });
+                U(undo.slice(0, -1));
               }}
             >
-              Fill with desks
+              Undo
             </Btn>
+          </div>
+        </div>
+
+        <div className="row wrap">
+          {mode === 'paint' && (
+            <>
+              <Field
+                label="Paint tool"
+                choices={[...CELL_TYPES, 'Maintenance', 'Women only', 'Number +1', 'Erase #']}
+                set={T}
+                value={tool}
+              />
+              {tool === 'Number +1' && (
+                <Field
+                  label="Next #"
+                  type="number"
+                  min={1}
+                  value={nextNum}
+                  set={(v) => NN(Math.max(1, +v))}
+                />
+              )}
+            </>
           )}
-          <Btn
-            disabled={!undo.length}
-            onClick={() => {
-              R({ ...r, cells: undo.at(-1) });
-              U(undo.slice(0, -1));
-            }}
-          >
-            Undo
+          {mode === 'multi' && (
+            <>
+              <Btn
+                onClick={() => {
+                  const setAll = new Set();
+                  cells.forEach((x, i) => {
+                    if (x.type === 'Desk') setAll.add(i);
+                  });
+                  MS(setAll);
+                }}
+              >
+                All desks ({cells.filter((x) => x.type === 'Desk').length})
+              </Btn>
+              <Btn onClick={() => MS(new Set())}>Clear ({multi.size})</Btn>
+              <Field
+                label="Type"
+                value={bulk.type}
+                choices={[['', 'Keep'], ...CELL_TYPES.map((t) => [t, t])]}
+                set={(v) => BK({ ...bulk, type: v })}
+              />
+              <Field
+                label="Orientation"
+                value={bulk.orientation}
+                choices={[['', 'Keep'], ...ORIENTATIONS]}
+                set={(v) => BK({ ...bulk, orientation: v })}
+              />
+              <Field
+                label="Category"
+                value={bulk.category}
+                choices={[['', 'Keep'], ['Standard', 'Standard'], ['Cabin', 'Cabin'], ['Locker', 'Locker']]}
+                set={(v) => BK({ ...bulk, category: v })}
+              />
+              <Btn kind="primary" onClick={() => applyBulk()}>
+                Apply to {multi.size}
+              </Btn>
+              <Btn onClick={() => applyBulk({ reserved: true })}>Women only</Btn>
+              <Btn onClick={() => applyBulk({ socket: true })}>Power on</Btn>
+              <Btn kind="danger" onClick={() => applyBulk({ clear: true })}>
+                Clear cells
+              </Btn>
+            </>
+          )}
+        </div>
+
+        <div className="row wrap builder-strip">
+          <small><b>Resize ({r.rows}×{r.cols}):</b></small>
+          <Btn onClick={() => resize('top')}>+ Top row</Btn>
+          <Btn onClick={() => resize('bottom')}>+ Bottom row</Btn>
+          <Btn onClick={() => resize('left')}>+ Left col</Btn>
+          <Btn onClick={() => resize('right')}>+ Right col</Btn>
+          <small><b>Templates:</b></small>
+          <Btn onClick={() => applyTemplate('fill')}>Fill desks</Btn>
+          <Btn onClick={() => applyTemplate('ladies')}>Center aisle + Ladies</Btn>
+          <Btn onClick={() => applyTemplate('dual')}>Dual aisles</Btn>
+          <Btn kind="danger" onClick={() => applyTemplate('clear')}>
+            Clear grid
           </Btn>
         </div>
+
+        <div className="row wrap builder-strip">
+          <Hash size={15} />
+          <Field
+            label="Start #"
+            type="number"
+            min={1}
+            value={autoStart}
+            set={(v) => AS(Math.max(1, +v))}
+          />
+          <label className="check">
+            <input type="checkbox" checked={zeroPad} onChange={() => ZP((z) => !z)} />
+            Zero-pad ({fmtNum(autoStart)})
+          </label>
+          <Btn onClick={autoNumber}>Auto-number all desks</Btn>
+          <Btn icon={Eraser} onClick={clearNumbers}>
+            Clear all #
+          </Btn>
+        </div>
+
         <small className="row">
           <Move size={15} />
-          Pick a tool, then tap a cell. Drag cells to swap positions.
+          {mode === 'multi'
+            ? 'Click cells (or R# headers) to select multiple.'
+            : 'Click cells to edit/paint, click R#/C# headers to delete rows/columns, drag to swap.'}
         </small>
         <Floor
           edit
+          headers
+          zoom={zoom}
           room={{ ...r, cells }}
-          choose={paint}
+          choose={clickCell}
           selected={sel}
+          multiSel={multi}
+          dupLabels={dupLabels}
+          onHeaderClick={handleHeader}
           drag={(a, b) => {
             if (!cells[a]) return;
             const next = [...cells];
@@ -593,20 +1322,82 @@ export function LayoutEditor({ room }) {
           }}
         />
       </div>
-      {c?.type === 'Desk' && (
-        <>
-          <Field label="Desk ID" value={c.label} required set={(v) => patch('label', v)} />
-          <Field
-            label="Type"
-            value={c.category}
-            choices={['Standard', 'Locker', 'Cabin']}
-            set={(v) => patch('category', v)}
-          />
-          <label className="check">
-            <input type="checkbox" checked={!!c.socket} onChange={() => patch('socket', !c.socket)} />
-            <Plug size={16} /> Power outlet
-          </label>
-        </>
+
+      {c && (
+        <div className="wide card inspector-box">
+          <h3>
+            Inspector: Cell #{sel + 1} ({c.type})
+          </h3>
+          <div className="fields">
+            <Field
+              label="Cell type"
+              value={c.type}
+              choices={CELL_TYPES}
+              set={(v) =>
+                apply(
+                  cells.map((x, i) =>
+                    i !== sel
+                      ? x
+                      : v === 'Desk'
+                        ? x.type === 'Desk'
+                          ? x
+                          : makeDesk(nextNum)
+                        : { type: v, label: x.type === 'Desk' ? '' : x.label || '' },
+                  ),
+                )
+              }
+            />
+            {c.type === 'Desk' ? (
+              <>
+                <Field label="Desk ID" value={c.label} required set={(v) => patch('label', v)} />
+                <Field
+                  label="Category"
+                  value={c.category || 'Standard'}
+                  choices={['Standard', 'Locker', 'Cabin']}
+                  set={(v) => patch('category', v)}
+                />
+                <Field
+                  label="Orientation"
+                  value={c.orientation || 'SINGLE'}
+                  choices={ORIENTATIONS}
+                  set={(v) => patch('orientation', v)}
+                />
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={!!c.socket}
+                    onChange={() => patch('socket', !c.socket)}
+                  />
+                  <Plug size={15} /> Power outlet
+                </label>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={!!c.reserved}
+                    onChange={() => patch('reserved', !c.reserved)}
+                  />
+                  <LockKeyhole size={15} /> Women only
+                </label>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={!!c.maintenance}
+                    onChange={() => patch('maintenance', !c.maintenance)}
+                  />
+                  <Wrench size={15} /> Maintenance
+                </label>
+              </>
+            ) : (
+              <Field
+                label="Custom label (optional)"
+                maxLength={40}
+                value={c.label || ''}
+                placeholder="e.g. Main Entry, RO Water"
+                set={(v) => patch('label', v)}
+              />
+            )}
+          </div>
+        </div>
       )}
     </Form>
   );

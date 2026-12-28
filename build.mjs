@@ -11,6 +11,11 @@ for (const file of [
   'sw.js',
 ])
   fs.copyFileSync('web/' + file, 'public/' + file);
+if (fs.existsSync('web/seats')) {
+  fs.mkdirSync('public/seats', { recursive: true });
+  for (const img of fs.readdirSync('web/seats'))
+    fs.copyFileSync('web/seats/' + img, 'public/seats/' + img);
+}
 const buildTag = Date.now().toString(36);
 fs.writeFileSync(
   'public/index.html',

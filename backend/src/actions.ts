@@ -493,18 +493,33 @@ export function execute(d: Data, u: Row, a: string, p: Fields): Fields {
     case 'room': {
       staff();
       const old = p.id ? target('rooms') : undefined;
-      const rows = num(p.rows, 1, 24),
-        cols = num(p.cols, 1, 24);
+      const rows = num(p.rows, 1, 30),
+        cols = num(p.cols, 1, 30);
       need(Array.isArray(p.cells) && p.cells.length === rows * cols);
+      const bldg = str(p.building),
+        flr = str(p.floor),
+        rmName = str(p.name);
+      need(
+        !scoped('rooms').some(
+          (x) =>
+            x !== old &&
+            x.building.toLowerCase() === bldg.toLowerCase() &&
+            x.floor.toLowerCase() === flr.toLowerCase() &&
+            x.name.toLowerCase() === rmName.toLowerCase(),
+        ),
+        'A room with this building, floor, and name already exists.',
+        409,
+      );
       const names = new Set(
         scoped('rooms')
           .filter((x) => x !== old)
-          .flatMap((x) => x.cells.map((c: Row) => c.label)),
+          .flatMap((x) => x.cells.map((c: Row) => c.label).filter(Boolean)),
       );
       const ids = new Set();
       const cells = p.cells.map((c: Row) => {
         const type = one(c.type, [
           'Desk',
+          'Empty',
           'Aisle',
           'Door',
           'Wall',
@@ -514,7 +529,10 @@ export function execute(d: Data, u: Row, a: string, p: Fields): Fields {
           'Reception',
           'Restroom',
         ]);
-        if (type !== 'Desk') return { type };
+        if (type !== 'Desk') {
+          const label = opt(c.label, 40);
+          return label ? { type, label } : { type };
+        }
         const label = str(c.label, 12).toUpperCase();
         need(!names.has(label), 'Duplicate desk ' + label + '.');
         names.add(label);
@@ -527,15 +545,24 @@ export function execute(d: Data, u: Row, a: string, p: Fields): Fields {
           maintenance: !!c.maintenance,
           socket: !!c.socket,
           category: one(c.category || 'Standard', ['Standard', 'Cabin', 'Locker']),
+          orientation: one(c.orientation || 'SINGLE', [
+            'SINGLE',
+            'SINGLE_NORTH',
+            'SINGLE_SOUTH',
+            'SINGLE_WEST',
+            'SINGLE_EAST',
+            'DOUBLE_TOP',
+            'DOUBLE_BOTTOM',
+          ]),
         };
         need(!ids.has(desk.id), 'Duplicate desk.');
         ids.add(desk.id);
         return desk;
       });
       const room = save(d.rooms, old, lib, {
-        name: str(p.name),
-        building: str(p.building),
-        floor: str(p.floor),
+        name: rmName,
+        building: bldg,
+        floor: flr,
         cols,
         rows,
         cells,
@@ -552,6 +579,37 @@ export function execute(d: Data, u: Row, a: string, p: Fields): Fields {
       audit('Saved room', room.name);
       return { id: room.id };
     }
+    case 'toggleMaintenance': {
+      staff();
+      const seatId = str(p.seat, 80);
+      let targetDesk: Row | undefined;
+      for (const rm of scoped('rooms')) {
+        const found = rm.cells.find((c: Row) => c.type === 'Desk' && c.id === seatId);
+        if (found) {
+          targetDesk = found;
+          break;
+        }
+      }
+      need(targetDesk, 'Desk not found.', 404);
+      const nextState = !targetDesk.maintenance;
+      if (nextState)
+        need(
+          !scoped('bookings').some((b) => b.seat === seatId && live(b) && b.end >= today()),
+          'Desk ' + targetDesk.label + ' has an active or held booking. Move or cancel it first.',
+          409,
+        );
+      targetDesk.maintenance = nextState;
+      audit(
+        nextState ? 'Marked desk under maintenance' : 'Cleared desk maintenance',
+        targetDesk.label,
+      );
+      return {
+        maintenance: nextState,
+        message: nextState
+          ? 'Desk ' + targetDesk.label + ' marked under maintenance'
+          : 'Desk ' + targetDesk.label + ' is back in service',
+      };
+    }
     case 'book':
     case 'renew': {
       const source = a === 'renew' ? mine(target('bookings')) : null;
@@ -559,7 +617,28 @@ export function execute(d: Data, u: Row, a: string, p: Fields): Fields {
       const plan = get(scoped('plans'), p.plan),
         s = get(scoped('shifts'), plan.shift);
       need(plan.active && s.active, 'This plan is unavailable.');
-      const user = source?.user || (student ? u.id : p.user);
+      let user = source?.user || (student ? u.id : p.user);
+      if (!student && !source && p.newStudent) {
+        const pw = opt(p.studentPassword, 72) || 'WK-' + token().slice(0, 12);
+        const created = createUser(
+          d,
+          {
+            name: p.studentName,
+            phone: p.studentPhone,
+            email: opt(p.studentEmail, 140),
+            gender: p.studentGender || 'Unspecified',
+            password: pw,
+            parent: opt(p.parent),
+            address: opt(p.address),
+          },
+          'student',
+          lib,
+          { requireEmail: false, active: true },
+        );
+        if (!opt(p.studentPassword, 72)) created.password = 'disabled';
+        user = created.id;
+        audit('Added walk-in student', created.name);
+      }
       const seat = get(desks(d, lib), source?.seat || p.seat);
       const start = source ? (source.end >= today() ? plus(source.end, 1) : today()) : date(p.start);
       need(start >= today(), 'Choose today or a future date.');
@@ -572,7 +651,8 @@ export function execute(d: Data, u: Row, a: string, p: Fields): Fields {
         );
       const registration = previous.length ? 0 : l.fee;
       const discount = student ? 0 : money(p.discount || 0);
-      need(discount <= plan.price, 'Discount exceeds plan price.');
+      const lockerAmount = student ? 0 : money(p.lockerAmount || 0);
+      need(discount <= plan.price + lockerAmount, 'Discount exceeds total charge.');
       const b: Row = {
         id: id(),
         lib,
@@ -589,13 +669,14 @@ export function execute(d: Data, u: Row, a: string, p: Fields): Fields {
         end: plus(start, plan.days - 1),
         price: plan.price,
         discount,
+        lockerAmount,
         registration,
         notes: opt(p.notes, 500),
         state: student ? 'Requested' : 'Confirmed',
         hold: Date.now() + 86400000,
         pass: token(),
         at: when(),
-        channel: student ? 'Student' : 'Desk',
+        channel: student ? 'Student' : p.newStudent ? 'Walk-in' : 'Desk',
         prior: source?.id,
         locker: opt(p.locker),
       };
@@ -607,7 +688,7 @@ export function execute(d: Data, u: Row, a: string, p: Fields): Fields {
           !scoped('payments').some((x) => x.ref === opt(p.ref) && x.state !== 'Rejected'),
           'This reference has already been used.',
         );
-      need(paid <= plan.price - discount, 'Collection exceeds the plan balance.');
+      need(paid <= plan.price + lockerAmount - discount, 'Collection exceeds the balance.');
       if (paid + registration && !student) {
         const pay = receipt(
           d,
@@ -618,6 +699,7 @@ export function execute(d: Data, u: Row, a: string, p: Fields): Fields {
           opt(p.ref),
         );
         pay.fee = registration;
+        pay.lockerAmount = lockerAmount;
       }
       notify(
         d,
@@ -628,9 +710,37 @@ export function execute(d: Data, u: Row, a: string, p: Fields): Fields {
       );
       audit(
         source ? 'Renewed membership' : 'New booking',
-        seat.label + ' • ' + plan.name + ' • discount ₹' + discount / 100,
+        seat.label +
+          ' • ' +
+          plan.name +
+          (lockerAmount ? ' • locker ₹' + lockerAmount / 100 : '') +
+          ' • discount ₹' +
+          discount / 100,
       );
-      return { id: b.id };
+      return { id: b.id, userId: user };
+    }
+    case 'adjustBilling': {
+      staff();
+      const b = target('bookings');
+      need(b.state === 'Confirmed', 'Only confirmed bookings can adjust billing.');
+      const discount = money(p.discount ?? b.discount / 100);
+      const lockerAmount = money(p.lockerAmount ?? (b.lockerAmount || 0) / 100);
+      const { paid } = balance(d, b);
+      const newTotal = b.price + b.registration + lockerAmount - discount;
+      need(discount <= b.price + lockerAmount, 'Discount exceeds plan and locker fee.');
+      need(
+        newTotal >= paid,
+        'Adjusted total (₹' + newTotal / 100 + ') cannot be less than already paid (₹' + paid / 100 + ').',
+      );
+      b.discount = discount;
+      b.lockerAmount = lockerAmount;
+      b.notes = opt(p.notes ?? b.notes, 500);
+      b.locker = opt(p.locker ?? b.locker);
+      audit(
+        'Adjusted booking billing',
+        b.label + ' • discount ₹' + discount / 100 + ' • locker ₹' + lockerAmount / 100,
+      );
+      return { message: 'Billing updated' };
     }
     case 'approve':
     case 'reject':
@@ -649,6 +759,26 @@ export function execute(d: Data, u: Row, a: string, p: Fields): Fields {
         need(b.state === 'Requested');
         if (a === 'approve') checkBooking(d, b);
         b.state = a === 'approve' ? 'Confirmed' : 'Rejected';
+        if (a === 'approve' && p.paid !== undefined && Number(p.paid) > 0) {
+          const amt = money(p.paid);
+          const { due } = balance(d, b);
+          need(amt <= due, 'Collection exceeds balance due.');
+          const ref = opt(p.ref);
+          if (ref)
+            need(
+              !scoped('payments').some((x) => x.ref === ref && x.state !== 'Rejected'),
+              'This reference has already been used.',
+            );
+          const pay = receipt(
+            d,
+            b,
+            amt,
+            one(p.mode || 'Cash', ['Cash', 'UPI', 'Card', 'Bank']),
+            'Settled',
+            ref,
+          );
+          audit('Payment on approval', pay.number + ' • ₹' + amt / 100);
+        }
       } else if (a === 'cancel') {
         need(!balance(d, b).waiting, 'Reconcile pending payments before cancelling.');
         b.state = 'Cancelled';

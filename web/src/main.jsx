@@ -108,6 +108,11 @@ function Login({ welcome, refresh }) {
     I('');
     B(true);
     try {
+      if ((join || mode === 'reset') && payload.password !== payload.confirmPassword) {
+        E('Passwords do not match.');
+        B(false);
+        return;
+      }
       const endpoint = join ? 'register' : verify ? 'verify-otp' : mode;
       const res = await api('auth/' + endpoint, payload);
       if (res.needsVerification) {
@@ -274,6 +279,13 @@ function Login({ welcome, refresh }) {
                 minLength: mode === 'login' ? 1 : 8,
                 placeholder: mode === 'login' ? 'Enter your password' : 'At least 8 characters',
                 autoComplete: mode === 'login' ? 'current-password' : 'new-password',
+              })}
+            {(join || mode === 'reset') &&
+              field('confirmPassword', 'Confirm password', {
+                type: 'password',
+                minLength: 8,
+                placeholder: 'Re-enter your password',
+                autoComplete: 'new-password',
               })}
             {info && <div className="hint">{info}</div>}
             {error && <div className="error">{error}</div>}
@@ -518,6 +530,8 @@ function App() {
       remind: 'Send reminder',
       newLibrary: 'Add library',
       manage: 'Manage library',
+      adjustBilling: 'Adjust fee & discount',
+      privacy: 'Privacy policy',
       platformBilling: 'Razorpay & platform billing',
       resolve: 'Reply to student',
       password: 'Change password',
@@ -771,9 +785,17 @@ function App() {
             <LayoutEditor room={modal.data} />
           ) : ['book', 'renew', 'transfer'].includes(modal.kind) ? (
             <Book {...modal} />
-          ) : ['detail', 'payment', 'profile', 'qr', 'account', 'pass', 'resetLink', 'confirm'].includes(
-              modal.kind,
-            ) ? (
+          ) : [
+              'detail',
+              'payment',
+              'profile',
+              'qr',
+              'account',
+              'pass',
+              'resetLink',
+              'confirm',
+              'privacy',
+            ].includes(modal.kind) ? (
             <Details {...modal} />
           ) : (
             <Editor {...modal} />

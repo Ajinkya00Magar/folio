@@ -95,7 +95,10 @@ export function balance(d: Data, b: Row) {
         : 0),
     0,
   );
-  const due = b.state !== 'Confirmed' ? 0 : Math.max(0, b.price + b.registration - b.discount - paid);
+  const due =
+    b.state !== 'Confirmed'
+      ? 0
+      : Math.max(0, b.price + b.registration + (b.lockerAmount || 0) - b.discount - paid);
   return { paid, waiting, due };
 }
 export function desks(d: Data, lib: string) {
@@ -247,7 +250,10 @@ export function visible(d: Data, u: Row, selected?: string) {
       ...b,
       paid,
       waiting,
-      due: b.state === 'Confirmed' ? Math.max(0, b.price + b.registration - b.discount - paid) : 0,
+      due:
+        b.state === 'Confirmed'
+          ? Math.max(0, b.price + b.registration + (b.lockerAmount || 0) - b.discount - paid)
+          : 0,
       status:
         b.state === 'Confirmed'
           ? b.end < today()

@@ -699,6 +699,38 @@ export function Details({ kind, data: x, extra }) {
         {error && <div className="error">{error}</div>}
       </div>
     );
+  if (kind === 'privacy')
+    return (
+      <div className="stack">
+        <p>
+          <b>Folio Study Library</b> stores only the operational data required to manage reading
+          rooms, memberships, attendance, and payments.
+        </p>
+        <h5>1. Account & Contact Data</h5>
+        <p>
+          Full name, email (verified by OTP), 10-digit mobile number, optional parent name,
+          address, gender (for women-only seating rules), and optional profile photo. Passwords
+          are stored strictly as salted bcrypt hashes. No government ID numbers or Aadhaar images
+          are required.
+        </p>
+        <h5>2. Payments & Proofs</h5>
+        <p>
+          Student-to-library payments are recorded manually with optional transaction references
+          and PNG/JPEG screenshots verified by the library owner. Platform subscription payments
+          from owners to Folio are processed via Razorpay without storing card or bank details.
+        </p>
+        <h5>3. Camera & Photo Access</h5>
+        <p>
+          Camera access is used only when scanning library join QR codes or student entry passes,
+          and stays on-device via local decoding.
+        </p>
+        <h5>4. Multi-Library Isolation</h5>
+        <p>
+          Each library branch&apos;s desks, students, bookings, payments, notices, and audit logs
+          are strictly isolated by library ID and role permissions.
+        </p>
+      </div>
+    );
   if (kind === 'resetLink')
     return (
       <div className="stack">
@@ -727,6 +759,7 @@ export function Details({ kind, data: x, extra }) {
           <Btn icon={KeyRound} onClick={() => open('password')}>
             Change password
           </Btn>
+          <Btn onClick={() => open('privacy')}>Privacy policy</Btn>
           <Btn icon={LogOut} onClick={logout}>
             Sign out
           </Btn>
@@ -774,9 +807,30 @@ export function Details({ kind, data: x, extra }) {
     );
   if (kind === 'profile') {
     const bs = d.bookings.filter((b) => b.user === x.id);
+    const ps = sorted(d.payments.filter((p) => p.user === x.id));
+    const totalBilled = sum(
+      bs.filter((b) => b.state === 'Confirmed'),
+      (b) => b.price + b.registration + (b.lockerAmount || 0) - b.discount,
+    );
+    const totalPaid = sum(bs, (b) => b.paid);
+    const totalDue = sum(bs, (b) => b.due);
     return (
       <div className="stack">
-        <Person id={x.id} />
+        <div className="between">
+          <Person id={x.id} />
+          <Badge>{x.active ? 'Active' : 'Inactive'}</Badge>
+        </div>
+        <div className="bill">
+          <span>
+            Billed <b>{cash(totalBilled)}</b>
+          </span>
+          <span>
+            Paid <b>{cash(totalPaid)}</b>
+          </span>
+          <span>
+            Due <b>{cash(totalDue)}</b>
+          </span>
+        </div>
         <Lines
           rows={[
             ['Email', x.email || '—'],
@@ -784,15 +838,32 @@ export function Details({ kind, data: x, extra }) {
             ['Address', x.address || '—'],
             ['Parent', x.parent || '—'],
             ['Gender', x.gender],
-            ['Outstanding', cash(sum(bs, (b) => b.due))],
           ]}
         />
-        {bs.map((b) => (
-          <button className="between hint" key={b.id} onClick={() => open('detail', b)}>
-            {b.label} · {b.shift} <Badge>{b.status}</Badge>
-          </button>
-        ))}
+        {bs.length > 0 && (
+          <>
+            <h5>Bookings ({bs.length})</h5>
+            {bs.map((b) => (
+              <button className="between hint" key={b.id} onClick={() => open('detail', b)}>
+                {b.label} · {b.shift} · {fmt(b.end)} <Badge>{b.status}</Badge>
+              </button>
+            ))}
+          </>
+        )}
+        {ps.length > 0 && (
+          <>
+            <h5>Receipts ({ps.length})</h5>
+            {ps.slice(0, 6).map((p) => (
+              <button className="between hint" key={p.id} onClick={() => open('payment', p)}>
+                {p.number} · {p.mode} · {cash(p.amount)} <Badge>{p.state}</Badge>
+              </button>
+            ))}
+          </>
+        )}
         <div className="row wrap">
+          <a className="btn" href={'tel:' + x.phone}>
+            Call
+          </a>
           <Btn icon={Pencil} onClick={() => open('student', x)}>
             Edit
           </Btn>
@@ -876,10 +947,12 @@ export function Details({ kind, data: x, extra }) {
   }
   const b = find(d.bookings, x.id);
   if (!b.id) return <Empty>Booking unavailable</Empty>;
-  if (kind === 'pass')
+  if (kind === 'pass') {
+    const daysLeft = Math.ceil((Date.parse(b.end) - Date.parse(d.today)) / 86400000);
     return (
       <div className="stack center">
         <h2>{lib.name}</h2>
+        <Badge>{b.status}</Badge>
         <b>
           {me.name} · Desk {b.label}
         </b>
@@ -887,9 +960,28 @@ export function Details({ kind, data: x, extra }) {
         <p>
           {b.shift} · {b.startTime} – {b.endTime}
         </p>
-        <small>Valid through {fmt(b.end, true)}</small>
+        <small>
+          Valid through {fmt(b.end, true)}
+          {b.status === 'Active'
+            ? daysLeft >= 0
+              ? ' · ' + (daysLeft === 0 ? 'Ends today' : daysLeft + ' days left')
+              : ' · Expired'
+            : ''}
+          {b.due > 0 ? ' · Due ' + cash(b.due) : ''}
+        </small>
+        <div className="row wrap">
+          {b.due > 0 && b.state === 'Confirmed' && (
+            <Btn kind="primary" onClick={() => open('request', b)}>
+              Pay {cash(b.due)}
+            </Btn>
+          )}
+          {b.state === 'Confirmed' && (
+            <Btn onClick={() => open('renew', b)}>Renew membership</Btn>
+          )}
+        </div>
       </div>
     );
+  }
   const active = ['Active', 'Upcoming'].includes(b.status),
     request = b.status === 'Requested';
   return (
@@ -906,13 +998,16 @@ export function Details({ kind, data: x, extra }) {
           ['Term', fmt(b.start, true) + ' – ' + fmt(b.end, true)],
           ['Locker', b.locker || '—'],
           ['Plan price', cash(b.price)],
+          ...(b.lockerAmount ? [['Locker fee', cash(b.lockerAmount)]] : []),
           ['Discount', cash(b.discount)],
           ['Registration', cash(b.registration)],
           ['Net paid', cash(b.paid)],
           ['Awaiting verification', cash(b.waiting)],
           [
             request ? 'On approval' : 'Balance due',
-            cash(request ? b.price + b.registration - b.discount : b.due),
+            cash(
+              request ? b.price + (b.lockerAmount || 0) + b.registration - b.discount : b.due,
+            ),
           ],
         ]}
       />
@@ -923,6 +1018,11 @@ export function Details({ kind, data: x, extra }) {
         </button>
       ))}
       <div className="row wrap">
+        {!student && b.state === 'Confirmed' && (
+          <Btn icon={Pencil} onClick={() => open('adjustBilling', b)}>
+            Adjust billing
+          </Btn>
+        )}
         {request && !student && (
           <>
             <Btn kind="primary" onClick={() => act('approve', { id: b.id })}>
@@ -1021,6 +1121,13 @@ export function Editor({ kind, data: x }) {
       limitEnterprise: x.limits?.Enterprise ?? 10,
     },
     newLibrary: { ownerMode: 'self', library: '', address: '' },
+    adjustBilling: {
+      id: x.id,
+      discount: (x.discount || 0) / 100,
+      lockerAmount: (x.lockerAmount || 0) / 100,
+      locker: x.locker || '',
+      notes: x.notes || '',
+    },
   };
   const [v, V] = useState(presets[kind] || seed),
     [filter, Q] = useState('');
@@ -1184,6 +1291,18 @@ export function Editor({ kind, data: x }) {
         <>
           {select('status', 'Branch status', ['Active', 'Pending', 'Suspended'])}
           {select('tier', 'Subscription', ['Trial', 'Starter', 'Pro', 'Enterprise'])}
+        </>
+      )}
+      {kind === 'adjustBilling' && (
+        <>
+          <div className="wide hint">
+            Desk {x.label} · Base plan {cash(x.price)} · Registration {cash(x.registration)} · Paid{' '}
+            {cash(x.paid)}. Adjusted total cannot be below already settled amount.
+          </div>
+          {amount('lockerAmount', 'Locker fee (₹)')}
+          {amount('discount', 'Discount (₹)')}
+          {f('locker', 'Locker number', { required: false })}
+          {area('notes', 'Notes', false)}
         </>
       )}
       {kind === 'platformBilling' && (

@@ -256,41 +256,109 @@ export function Code({ text, label }) {
 }
 export function Scan({ onRead }) {
   const [err, set] = useState('');
-  return (
-    <label className="scan wide">
-      <Camera size={18} />
-      Scan or upload QR
-      <input
-        hidden
-        type="file"
-        accept="image/*"
-        capture="environment"
-        onChange={async (e) => {
-          try {
-            const f = e.target.files[0];
-            if (!f) return;
-            const img = await createImageBitmap(f),
-              c = document.createElement('canvas'),
-              scale = Math.min(1, 1500 / Math.max(img.width, img.height));
-            c.width = img.width * scale;
-            c.height = img.height * scale;
-            const ctx = c.getContext('2d');
-            ctx.drawImage(img, 0, 0, c.width, c.height);
-            img.close();
-            const pixels = ctx.getImageData(0, 0, c.width, c.height);
-            const data = jsQR(pixels.data, c.width, c.height)?.data;
-            if (!data) throw Error();
-            onRead(data);
-            set('');
-          } catch {
-            set('No readable QR found. Try a clearer photo.');
-          } finally {
-            e.target.value = '';
+  const [live, setLive] = useState(false);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const rafRef = useRef(0);
+  const stopCamera = () => {
+    cancelAnimationFrame(rafRef.current);
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setLive(false);
+  };
+  useEffect(() => stopCamera, []);
+  const startCamera = async () => {
+    set('');
+    if (!navigator.mediaDevices?.getUserMedia) {
+      set('Live camera unavailable in this browser. Use Upload QR photo instead.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment' },
+      });
+      streamRef.current = stream;
+      setLive(true);
+      requestAnimationFrame(() => {
+        const video = videoRef.current;
+        if (!video) return stopCamera();
+        video.srcObject = stream;
+        video.play().catch(() => {});
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        const tick = () => {
+          if (!streamRef.current) return;
+          if (video.readyState >= 2 && video.videoWidth > 0) {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const code = jsQR(pixels.data, canvas.width, canvas.height)?.data;
+            if (code) {
+              stopCamera();
+              onRead(code);
+              return;
+            }
           }
-        }}
-      />
-      {err && <small>{err}</small>}
-    </label>
+          rafRef.current = requestAnimationFrame(tick);
+        };
+        rafRef.current = requestAnimationFrame(tick);
+      });
+    } catch {
+      set('Camera permission denied or unavailable. Use Upload QR photo instead.');
+      stopCamera();
+    }
+  };
+  return (
+    <div className="wide stack">
+      <div className="row wrap">
+        <Btn icon={Camera} onClick={() => (live ? stopCamera() : startCamera())}>
+          {live ? 'Stop camera' : 'Live scan QR'}
+        </Btn>
+        <label className="scan">
+          <Camera size={16} />
+          Upload QR photo
+          <input
+            hidden
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={async (e) => {
+              try {
+                const f = e.target.files[0];
+                if (!f) return;
+                const img = await createImageBitmap(f),
+                  c = document.createElement('canvas'),
+                  scale = Math.min(1, 1500 / Math.max(img.width, img.height));
+                c.width = img.width * scale;
+                c.height = img.height * scale;
+                const ctx = c.getContext('2d');
+                ctx.drawImage(img, 0, 0, c.width, c.height);
+                img.close();
+                const pixels = ctx.getImageData(0, 0, c.width, c.height);
+                const data = jsQR(pixels.data, c.width, c.height)?.data;
+                if (!data) throw Error();
+                onRead(data);
+                set('');
+              } catch {
+                set('No readable QR found. Try a clearer photo.');
+              } finally {
+                e.target.value = '';
+              }
+            }}
+          />
+        </label>
+      </div>
+      {live && (
+        <video
+          ref={videoRef}
+          muted
+          playsInline
+          style={{ width: '100%', maxWidth: 320, borderRadius: 10, border: '1px solid var(--line)' }}
+        />
+      )}
+      {err && <small className="error">{err}</small>}
+    </div>
   );
 }
 export function Modal({ title, children, large, close }) {
