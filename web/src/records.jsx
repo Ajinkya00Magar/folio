@@ -262,6 +262,147 @@ export function Records({ page }) {
         {!d.messages.length && <Empty />}
       </>
     );
+  if (page === 'Explore libraries')
+    return (
+      <>
+        {label('Explore libraries', 'Join by library code or QR, view your active branch, or switch.')}
+        {lib && (
+          <section className="card stack">
+            <div className="between wrap">
+              <div>
+                <small>ACTIVE JOINED BRANCH</small>
+                <h2>{lib.name}</h2>
+                <p>
+                  {lib.address} · Code <b>{lib.code}</b>
+                </p>
+              </div>
+              <Badge>{lib.code}</Badge>
+            </div>
+            <div className="row wrap">
+              <Btn kind="primary" onClick={() => go('Seat map')}>
+                View Desks
+              </Btn>
+              <Btn
+                kind="danger"
+                onClick={() =>
+                  open('confirm', { id: lib.id }, {
+                    op: 'leaveLibrary',
+                    title: 'Leave library',
+                    label:
+                      'Leave ' +
+                      lib.name +
+                      '? Any active desk held by you will be vacated and cancelled.',
+                  })
+                }
+              >
+                Leave Library
+              </Btn>
+            </div>
+          </section>
+        )}
+        {!lib && (
+          <section className="card stack">
+            <h2>Join a library by code or QR</h2>
+            <Btn kind="primary" icon={Plus} onClick={() => open('join')}>
+              Enter code / scan QR
+            </Btn>
+          </section>
+        )}
+        <section className="card stack">
+          <h2>Available Branches</h2>
+          {(d.branches || []).filter((b) => b.id !== lib?.id).length ? (
+            (d.branches || [])
+              .filter((b) => b.id !== lib?.id)
+              .map((b) => (
+                <div className="between hint" key={b.id}>
+                  <div>
+                    <b>{b.name}</b>
+                    <small>{b.address}</small>
+                  </div>
+                  <Badge>{b.status}</Badge>
+                </div>
+              ))
+          ) : (
+            <p>
+              You are connected to the only active branch right now. Leave your current library to
+              join another by code or QR.
+            </p>
+          )}
+        </section>
+      </>
+    );
+  if (page === 'My membership') {
+    const activePass = d.bookings.find((b) => b.status === 'Active');
+    const totalPaid = sum(
+      d.payments.filter((p) => p.state === 'Settled'),
+      (p) => p.amount,
+    );
+    const totalDue = sum(d.bookings, (b) => b.due);
+    return (
+      <>
+        {label('My membership', 'Account details, active pass, security, and legal.')}
+        <section className="card stack">
+          <div className="between wrap">
+            <div className="row">
+              <Avatar u={me} />
+              <div>
+                <h2>{me.name}</h2>
+                <small>{me.phone}</small>
+              </div>
+            </div>
+            <Badge>Active Member</Badge>
+          </div>
+          <Btn icon={Pencil} onClick={() => open('account')}>
+            Edit Profile
+          </Btn>
+        </section>
+        <section className="card stack">
+          <h2>Account Details</h2>
+          <Lines
+            rows={[
+              ['Full Name', me.name],
+              ['Mobile Number', me.phone],
+              ['Email Address', me.email || '—'],
+              ['Gender', me.gender || 'Unspecified'],
+              ['Member ID', me.id.slice(0, 8).toUpperCase()],
+              ['Member Since', fmt(me.created, true)],
+              ['Total Paid', cash(totalPaid)],
+              ['Pending Due', cash(totalDue)],
+            ]}
+          />
+        </section>
+        {activePass && (
+          <section className="card stack">
+            <div className="between">
+              <h2>Active Study Space Pass</h2>
+              <Badge>{activePass.status}</Badge>
+            </div>
+            <p>
+              <b>Desk {activePass.label}</b> · {activePass.shift} ({activePass.startTime} –{' '}
+              {activePass.endTime}) · Valid through {fmt(activePass.end, true)}
+            </p>
+            <Btn kind="primary" icon={QrCode} onClick={() => open('pass', activePass)}>
+              Open Entry QR Pass
+            </Btn>
+          </section>
+        )}
+        <section className="card stack">
+          <h2>Account, Security & Legal</h2>
+          <div className="row wrap">
+            <Btn onClick={() => go('Payments')}>Payment & Transaction History</Btn>
+            <Btn onClick={() => go('Explore libraries')}>Switch / Manage Branch</Btn>
+            <Btn icon={KeyRound} onClick={() => open('password')}>
+              Change Password
+            </Btn>
+            <Btn onClick={() => open('privacy')}>Privacy Policy</Btn>
+            <Btn kind="danger" icon={LogOut} onClick={() => open('account')}>
+              Sign Out
+            </Btn>
+          </div>
+        </section>
+      </>
+    );
+  }
   if (page === 'Entry pass')
     return (
       <>
@@ -291,6 +432,11 @@ export function Records({ page }) {
           state: s.active ? 'Active' : 'Inactive',
         };
       });
+    const pendingCount = rows.filter((s) =>
+      d.bookings.some((b) => b.user === s.id && b.status === 'Requested'),
+    ).length;
+    const activeCount = rows.filter((s) => s.active).length;
+    const totalDue = sum(rows, (s) => s.due);
     return (
       <>
         {label(
@@ -298,11 +444,35 @@ export function Records({ page }) {
           rows.length + ' registered members',
           plus('student', 'Add student', UserPlus),
         )}
+        <div className="stats">
+          <div className="stat card">
+            <b>{rows.length}</b>
+            <small>Total</small>
+          </div>
+          <div className="stat card">
+            <b>{activeCount}</b>
+            <small>Active</small>
+          </div>
+          <div className="stat card">
+            <b>{pendingCount}</b>
+            <small>Pending</small>
+          </div>
+          <div className="stat card">
+            <b>{cash(totalDue)}</b>
+            <small>Total Due</small>
+          </div>
+        </div>
         {group(
           page,
           rows.filter(
             (s) =>
-              (byTab(s) || (tab === 'With dues' && s.due) || (tab === 'No desk' && !s.desk)) &&
+              (byTab(s) ||
+                (tab === 'Pending' &&
+                  d.bookings.some((b) => b.user === s.id && b.status === 'Requested')) ||
+                (tab === 'Expired' &&
+                  d.bookings.some((b) => b.user === s.id && b.status === 'Expired')) ||
+                (tab === 'With dues' && s.due) ||
+                (tab === 'No desk' && !s.desk)) &&
               (!day || day === s.created),
           ),
           [
@@ -315,7 +485,7 @@ export function Records({ page }) {
             ['Actions', (s) => <Btn onClick={() => open('profile', s)}>View</Btn>],
           ],
           {
-            tools: filters(['Active', 'Inactive', 'With dues', 'No desk']),
+            tools: filters(['Active', 'Inactive', 'Pending', 'With dues', 'Expired', 'No desk']),
             search: 'Name, email, mobile or desk',
             onRow: (s) => open('profile', s),
           },
@@ -391,14 +561,43 @@ export function Records({ page }) {
       <>
         {label(
           'Plans & shifts',
-          'Create the time slot first, then attach one or more prices.',
+          'Manage buildings, rooms, time slots, and pricing plans.',
           <>
+            <Btn onClick={() => open('room')} icon={Plus}>
+              Add room
+            </Btn>
             <Btn onClick={() => open('shift')} icon={Plus}>
               Add shift
             </Btn>
             {plus('plan', 'Add plan')}
           </>,
         )}
+        <section className="card stack">
+          <div className="between">
+            <h2>Buildings & Floors</h2>
+            <small>{d.rooms.length} room{d.rooms.length === 1 ? '' : 's'}</small>
+          </div>
+          {d.rooms.length ? (
+            d.rooms.map((rm) => (
+              <div className="between hint" key={rm.id}>
+                <div>
+                  <b>
+                    {rm.building} · {rm.floor} · {rm.name}
+                  </b>
+                  <small>
+                    {rm.rows}×{rm.cols} grid · {rm.cells.filter((c) => c.type === 'Desk').length}{' '}
+                    desks
+                  </small>
+                </div>
+                <Btn icon={Pencil} onClick={() => open('room', rm)}>
+                  Edit Grid
+                </Btn>
+              </div>
+            ))
+          ) : (
+            <Empty>No rooms yet</Empty>
+          )}
+        </section>
         <h2>Subscription plans</h2>
         {group('plans', d.plans, [
           ['Plan', names],
@@ -448,6 +647,50 @@ export function Records({ page }) {
             ' · Outstanding ' +
             cash(sum(due, (x) => x.due)),
           !student && <Btn onClick={() => go('Reports')}>Financial reports</Btn>,
+        )}
+        <div className="stats">
+          <div className="stat card">
+            <b>{cash(sum(settled, (x) => x.amount))}</b>
+            <small>Total Paid</small>
+          </div>
+          <div className="stat card">
+            <b>{cash(sum(due, (x) => x.due))}</b>
+            <small>Remaining Due</small>
+          </div>
+          <div className="stat card">
+            <b>{d.payments.length}</b>
+            <small>Receipts</small>
+          </div>
+        </div>
+        {due.length > 0 && tab !== 'Due' && (
+          <section className="card stack">
+            <div className="between">
+              <h2>Pending Dues & Unpaid Bookings</h2>
+              <button type="button" className="link" onClick={() => T('Due')}>
+                View all ({due.length})
+              </button>
+            </div>
+            {due.slice(0, 3).map((v) => (
+              <div className="between hint" key={v.id}>
+                <div>
+                  <b>
+                    Desk {v.label} · {v.shift}
+                  </b>
+                  <small>
+                    {find(d.students, v.user).name} · Paid {cash(v.paid)} · Remaining{' '}
+                    {cash(v.due)}
+                  </small>
+                </div>
+                <Btn
+                  kind="primary"
+                  disabled={v.waiting >= v.due}
+                  onClick={() => open(student ? 'request' : 'pay', v)}
+                >
+                  {student ? 'Pay' : 'Collect'}
+                </Btn>
+              </div>
+            ))}
+          </section>
         )}
         <div className="seg wrap">
           {[
@@ -693,7 +936,7 @@ export function Details({ kind, data: x, extra }) {
         {extra.op === 'cancel' && (
           <p>Any settled payment stays on the ledger. Record refunds separately.</p>
         )}
-        <Btn disabled={busy} kind="danger" onClick={() => act(extra.op, { kind: extra.kind, id: x.id })}>
+        <Btn disabled={busy} kind="danger" onClick={() => act(extra.op, { kind: extra.kind, id: x.id, force: extra.op === 'leaveLibrary' ? true : undefined })}>
           Confirm
         </Btn>
         {error && <div className="error">{error}</div>}

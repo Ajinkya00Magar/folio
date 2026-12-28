@@ -65,6 +65,8 @@ const routes = {
   'Activity log': History,
   Libraries: Landmark,
   'Entry pass': QrCode,
+  'Explore libraries': Search,
+  'My membership': UserRound,
   Inbox: Bell,
   Account: UserRound,
 };
@@ -77,10 +79,12 @@ const member = [
   [
     'My library',
     'Overview',
-    'Entry pass',
+    'Explore libraries',
     'Seat map',
-    'Bookings',
+    'Entry pass',
+    'My membership',
     'Payments',
+    'Bookings',
     'Attendance',
     'Notice board',
     'Inbox',
@@ -780,6 +784,7 @@ function App() {
           title={modalName}
           close={() => open(null)}
           large={['room', 'book', 'renew', 'transfer'].includes(modal.kind)}
+          extraClass={modal.kind === 'room' ? 'xlarge' : ''}
         >
           {modal.kind === 'room' ? (
             <LayoutEditor room={modal.data} />

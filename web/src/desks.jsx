@@ -376,9 +376,9 @@ function ClassicGrid({ room, status, selected, choose }) {
   return (
     <div className="stack">
       {[...groups.entries()].map(([grp, list]) => (
-        <div key={grp} className="stack">
-          <h5>Section {grp}</h5>
-          <div className="classic-grid">
+        <div key={grp} className="classic-row">
+          <span className="row-chip">Row {grp}</span>
+          <div className="classic-grid-row">
             {list.map((c) => {
               const st = status(c);
               const act = selected === c.id;
@@ -386,17 +386,18 @@ function ClassicGrid({ room, status, selected, choose }) {
                 <button
                   type="button"
                   key={c.id}
-                  className={['classic-tile', st, act ? 'selected' : ''].join(' ')}
+                  className={['classic-tile', st, c.reserved ? 'lady' : '', act ? 'selected' : ''].join(' ')}
                   onClick={() => choose(c)}
                 >
+                  <div className="classic-bar" />
                   <img
                     src={act ? CHAIR_IMG.Selected : CHAIR_IMG[st] || CHAIR_IMG.Free}
                     alt=""
                     className="chair-img-sm"
                   />
                   <b>{c.label}</b>
-                  <small>{st}</small>
-                  <span className="desk-badges inline">
+                  <small>{st === 'Free' ? 'OPEN' : st.toUpperCase()}</small>
+                  <span className="desk-badges">
                     {c.reserved && <i className="b-lady">L</i>}
                     {c.category === 'Cabin' && <i className="b-cabin">P</i>}
                     {c.category === 'Locker' && <i className="b-locker">K</i>}
@@ -701,22 +702,43 @@ export function MapView() {
     C(desk.id);
     PO(true);
   };
+  const [floorFilter, FF] = useState('All Floors');
+  const allFloors = [...new Set(d.rooms.map((x) => x.floor))];
+  const gridRooms =
+    floorFilter === 'All Floors' ? d.rooms : d.rooms.filter((x) => x.floor === floorFilter);
+  const gridDesksRoom = {
+    cells: gridRooms.flatMap((rm) => rm.cells.filter((x) => x.type === 'Desk')),
+  };
+  const shiftPlanFee = d.plans.find((p) => p.active && p.shift === shift?.id)?.price;
   return (
     <>
-      <Title title="Seat map" sub={podOpen ? 'Select a seat on the desk pod to book.' : 'Choose a room and desk to open its seat pod.'}>
+      <div className="top-mode-bar">
+        <button
+          type="button"
+          className={view === 'floor' ? 'on' : ''}
+          onClick={() => {
+            V('floor');
+            PO(false);
+          }}
+        >
+          <MapIcon size={16} /> Floor Plan
+        </button>
+        <button
+          type="button"
+          className={view === 'grid' ? 'on' : ''}
+          onClick={() => {
+            V('grid');
+            PO(false);
+          }}
+        >
+          <LayoutGrid size={16} /> Grid View
+        </button>
         {!student && (
-          <Btn icon={Plus} onClick={() => open('room')}>
-            Add room
+          <Btn icon={Plus} kind="primary" onClick={() => open('room')}>
+            + New Matrix
           </Btn>
         )}
-        <Btn
-          kind="primary"
-          icon={Plus}
-          onClick={() => open('book', { room: room?.id, shift: shift?.id, start: date })}
-        >
-          New booking
-        </Btn>
-      </Title>
+      </div>
       {!room ? (
         <Empty>No rooms yet</Empty>
       ) : podOpen && selected ? (
@@ -744,182 +766,130 @@ export function MapView() {
         />
       ) : (
         <>
-          <div className="toolbar card">
-            {cas.buildings.length > 1 && (
+          <div className="shift-bar between wrap">
+            <div className="row">
+              <Clock size={18} />
+              <div>
+                <small>BATCH / STUDY SHIFT</small>
+                <b>{shift ? `${shift.name} • ${shift.startTime}–${shift.endTime}` : 'No shift'}</b>
+              </div>
+            </div>
+            <div className="row wrap">
+              {shiftPlanFee > 0 && <span className="fee-chip">{cash(shiftPlanFee)}/term</span>}
               <Field
-                label="Building"
-                value={cas.curBldg}
-                set={(v) => {
-                  cas.setBldg(v);
-                  C('');
-                }}
-                choices={cas.buildings}
+                label="Date"
+                value={date}
+                type="date"
+                min={d.today}
+                set={D}
               />
-            )}
-            {cas.floors.length > 1 && (
               <Field
-                label="Floor"
-                value={cas.curFloor}
-                set={(v) => {
-                  cas.setFloor(v);
-                  C('');
-                }}
-                choices={cas.floors}
+                label="Shift"
+                choices={options(shifts, (x) => x.name + ' · ' + x.startTime + ' – ' + x.endTime)}
+                value={shift?.id}
+                set={S}
               />
-            )}
-            <Field
-              label="Room"
-              value={room.id}
-              set={(v) => {
-                cas.setRoomId(v);
-                C('');
-              }}
-              choices={options(
-                cas.matchingRooms,
-                (x) =>
-                  (cas.buildings.length === 1 ? x.building + ' · ' : '') +
-                  (cas.floors.length === 1 ? x.floor + ' · ' : '') +
-                  x.name,
-              )}
-            />
-            <Field label="Date" value={date} type="date" min={d.today} set={D} />
-            <Field
-              label="Shift"
-              choices={options(shifts, (x) => x.name + ' · ' + x.startTime + ' – ' + x.endTime)}
-              value={shift?.id}
-              set={S}
-            />
+            </div>
           </div>
-          <div className="split floorlayout">
+
+          {view === 'floor' && (
+            <div className="selector-pair">
+              <div className="selector-card">
+                <small>BUILDING</small>
+                <Field
+                  label="Building"
+                  value={cas.curBldg}
+                  set={(v) => {
+                    cas.setBldg(v);
+                    C('');
+                  }}
+                  choices={cas.buildings}
+                />
+              </div>
+              <div className="selector-card">
+                <small>FLOOR / HALL</small>
+                <Field
+                  label="Floor / Hall"
+                  value={room.id}
+                  set={(v) => {
+                    cas.setRoomId(v);
+                    C('');
+                  }}
+                  choices={options(
+                    d.rooms.filter((x) => x.building === cas.curBldg),
+                    (x) => x.floor + ' • ' + x.name,
+                  )}
+                />
+              </div>
+            </div>
+          )}
+
+          {view === 'grid' ? (
+            <section className="card stack">
+              <div className="between wrap">
+                <div className="row wrap">
+                  <small><b>Building Floor / Wing:</b></small>
+                  <button
+                    type="button"
+                    className={'chip-btn ' + (floorFilter === 'All Floors' ? 'on' : '')}
+                    onClick={() => FF('All Floors')}
+                  >
+                    All Floors
+                  </button>
+                  {allFloors.map((fl) => (
+                    <button
+                      type="button"
+                      key={fl}
+                      className={'chip-btn ' + (floorFilter === fl ? 'on' : '')}
+                      onClick={() => FF(fl)}
+                    >
+                      {fl}
+                    </button>
+                  ))}
+                </div>
+                <Btn
+                  kind="primary"
+                  icon={Plus}
+                  onClick={() => open('book', { room: room?.id, shift: shift?.id, start: date })}
+                >
+                  New booking
+                </Btn>
+              </div>
+              <Legend />
+              <ClassicGrid room={gridDesksRoom} selected={selected} status={status} choose={openDesk} />
+            </section>
+          ) : (
             <section className="card stack">
               <div className="between wrap">
                 <div>
                   <h2>{room.name}</h2>
                   <small>
-                    {room.building} · {room.floor} · {room.rows}×{room.cols} · Click any desk to open its seat pod
+                    {room.building} • {room.floor} • {room.rows} Rows × {room.cols} Columns · Click any desk to open its seat pod
                   </small>
                 </div>
                 <div className="row wrap">
-                  <div className="seg">
-                    <button
-                      type="button"
-                      className={view === 'floor' ? 'on' : ''}
-                      onClick={() => V('floor')}
-                    >
-                      <MapIcon size={14} /> Floor plan
-                    </button>
-                    <button
-                      type="button"
-                      className={view === 'grid' ? 'on' : ''}
-                      onClick={() => V('grid')}
-                    >
-                      <LayoutGrid size={14} /> Grid view
-                    </button>
-                  </div>
-                  {view === 'floor' && <ZoomBar zoom={zoom} setZoom={Z} />}
+                  <ZoomBar zoom={zoom} setZoom={Z} />
                   {!student && (
-                    <Btn icon={Pencil} onClick={() => open('room', room)}>
-                      Edit layout
+                    <Btn kind="primary" icon={Pencil} onClick={() => open('room', room)}>
+                      Builder
                     </Btn>
                   )}
+                  <Btn
+                    icon={Plus}
+                    onClick={() => open('book', { room: room?.id, shift: shift?.id, start: date })}
+                  >
+                    Book
+                  </Btn>
                 </div>
               </div>
               <Legend />
-              {view === 'floor' ? (
-                <Floor {...{ room, selected, status, zoom }} headers choose={openDesk} />
-              ) : (
-                <ClassicGrid {...{ room, selected, status }} choose={openDesk} />
-              )}
+              <Floor {...{ room, selected, status, zoom }} headers choose={openDesk} />
               <small>
                 {room.cells.filter((x) => status(x) === 'Free').length} unrestricted desks available ·{' '}
                 {room.cells.filter((x) => x.type === 'Desk').length} total
               </small>
             </section>
-            <section className="card stack">
-              {c ? (
-                <>
-                  <div className="row">
-                    <Armchair />
-                    <h2>Desk {c.label}</h2>
-                  </div>
-                  <Badge>{status(c)}</Badge>
-                  <p>
-                    {c.category}
-                    {c.orientation && c.orientation !== 'SINGLE' ? ' · ' + c.orientation.replace('_', ' ') : ''}
-                    {c.socket ? ' · Power outlet' : ''}
-                    {c.reserved ? ' · Women only' : ''}
-                  </p>
-                  {b?.id && (
-                    <>
-                      <Person id={b.user} />
-                      <div className="row wrap">
-                        <Btn onClick={() => open('detail', b)}>Booking details</Btn>
-                        {!student && (
-                          <Btn
-                            kind="danger"
-                            onClick={() =>
-                              open('confirm', b, {
-                                op: 'cancel',
-                                title: 'Vacate desk',
-                                label: 'Cancel booking and vacate Desk ' + c.label + ' now?',
-                              })
-                            }
-                          >
-                            Vacate seat
-                          </Btn>
-                        )}
-                      </div>
-                    </>
-                  )}
-                  {!occ && !c.maintenance && (
-                    <Btn
-                      kind="primary"
-                      onClick={() =>
-                        open('book', { seat: c.id, room: room.id, shift: shift?.id, start: date })
-                      }
-                    >
-                      Book this desk
-                    </Btn>
-                  )}
-                  {!student && !occ && (
-                    <Btn
-                      icon={Wrench}
-                      onClick={() => act('toggleMaintenance', { seat: c.id })}
-                    >
-                      {c.maintenance ? 'Restore from maintenance' : 'Mark under maintenance'}
-                    </Btn>
-                  )}
-                </>
-              ) : (
-                <>
-                  <div className="between">
-                    <h2>Room summary</h2>
-                    <Armchair size={19} />
-                  </div>
-                  <p>
-                    {room.name} · {shift?.name}
-                  </p>
-                  <div className="lines">
-                    {['Free', 'Restricted', 'Booked', 'Held', 'Maintenance'].map((k) => (
-                      <div className="between" key={k}>
-                        <span className="row legend">
-                          <i className={k} />
-                          {k}
-                        </span>
-                        <b>{room.cells.filter((x) => status(x) === k).length}</b>
-                      </div>
-                    ))}
-                  </div>
-                  <small>Choose a numbered desk to see its details, booking, and quick controls.</small>
-                </>
-              )}
-              {d.lib.chart && (
-                <a href={d.lib.chart} download="room-map.png">
-                  <img className="chartimage" src={d.lib.chart} alt="Room chart" />
-                </a>
-              )}
-            </section>
-          </div>
+          )}
         </>
       )}
     </>
@@ -1226,7 +1196,7 @@ export function LayoutEditor({ room }) {
     cols: 9,
     ...room,
   });
-  const [mode, M] = useState('paint'); // 'edit' | 'multi' | 'paint'
+  const [mode, M] = useState('edit'); // 'edit' | 'multi' | 'paint'
   const [tool, T] = useState('Desk');
   const [prefix, P] = useState('A');
   const [autoStart, AS] = useState(1);
@@ -1439,6 +1409,77 @@ export function LayoutEditor({ room }) {
   }
 
   const c = cells[sel];
+  const selRow = sel != null ? Math.floor(sel / r.cols) + 1 : 0;
+  const selCol = sel != null ? (sel % r.cols) + 1 : 0;
+  const [boxDraft, setBoxDraft] = useState(null);
+  const openBox = (i) => {
+    const cellObj = cells[i] || { type: 'Aisle' };
+    setBoxDraft({
+      idx: i,
+      type: cellObj.type,
+      orientation: cellObj.orientation || 'SINGLE',
+      category: cellObj.category || 'Standard',
+      label: cellObj.label || '',
+      reserved: !!cellObj.reserved,
+      maintenance: !!cellObj.maintenance,
+      socket: cellObj.socket !== false,
+    });
+  };
+  const applyBoxDraft = () => {
+    if (!boxDraft) return;
+    const { idx, type, orientation, category, label, reserved, maintenance, socket } = boxDraft;
+    if (type === 'Desk') {
+      let lbl = String(label || '').trim().toUpperCase();
+      if (!lbl) {
+        let n = 1;
+        while (cells.some((x, j) => j !== idx && x.label === fmtNum(n))) n++;
+        lbl = fmtNum(n);
+      }
+      apply(
+        cells.map((x, j) =>
+          j === idx
+            ? {
+                ...(x.id ? { id: x.id } : {}),
+                type: 'Desk',
+                label: lbl,
+                orientation,
+                category,
+                reserved,
+                maintenance,
+                socket,
+              }
+            : x,
+        ),
+      );
+    } else {
+      apply(
+        cells.map((x, j) =>
+          j === idx ? (label.trim() ? { type, label: label.trim() } : { type }) : x,
+        ),
+      );
+    }
+    setBoxDraft(null);
+  };
+  const onCellClick = (i) => {
+    if (mode === 'edit') {
+      S(i);
+      openBox(i);
+      return;
+    }
+    clickCell(i);
+  };
+  const setBoxPreset = (preset) => {
+    if (preset === 'SINGLE')
+      setBoxDraft((b) => ({ ...b, type: 'Desk', orientation: 'SINGLE' }));
+    else if (preset === 'DOUBLE_TOP')
+      setBoxDraft((b) => ({ ...b, type: 'Desk', orientation: 'DOUBLE_TOP' }));
+    else if (preset === 'DOUBLE_BOTTOM')
+      setBoxDraft((b) => ({ ...b, type: 'Desk', orientation: 'DOUBLE_BOTTOM' }));
+    else if (preset === 'Aisle') setBoxDraft((b) => ({ ...b, type: 'Aisle' }));
+    else if (preset === 'Door') setBoxDraft((b) => ({ ...b, type: 'Door', label: b.label || 'Entry' }));
+    else if (preset === 'Amenity') setBoxDraft((b) => ({ ...b, type: 'Water', label: b.label || 'RO Water' }));
+    else if (preset === 'Wall') setBoxDraft((b) => ({ ...b, type: 'Wall' }));
+  };
   return (
     <Form
       label="Save layout"
@@ -1455,70 +1496,124 @@ export function LayoutEditor({ room }) {
         )
       }
     >
-      {['name', 'building', 'floor'].map((k) => (
-        <Field
-          key={k}
-          label={k === 'name' ? 'Room name' : k === 'floor' ? 'Floor' : 'Building'}
-          required
-          value={r[k]}
-          set={(v) => R({ ...r, [k]: v })}
-        />
-      ))}
-      <Field label="Desk prefix" maxLength={6} value={prefix} set={P} />
-      {!room.id &&
-        ['rows', 'cols'].map((k) => (
-          <Field
-            key={k}
-            label={k === 'rows' ? 'Rows (1–30)' : 'Columns (1–30)'}
-            type="number"
-            min={1}
-            max={30}
-            value={r[k]}
-            set={(v) => {
-              R({ ...r, [k]: Math.max(1, Math.min(+v, 30)), cells: null });
-              U([]);
-              S(null);
-              MS(new Set());
-            }}
-          />
-        ))}
-      <div className="wide stack">
-        {dupLabels.size > 0 && (
-          <div className="error row">
-            <AlertTriangle size={16} /> Duplicate desk numbers: {[...dupLabels].join(', ')}
+      <div className="wide architect-grid">
+        {/* Left panel: Room Info & Grid Size */}
+        <div className="arch-side stack">
+          <h3>Room Info & Grid Size</h3>
+          <div className="arch-box stack">
+            <small><b>Height (Rows):</b></small>
+            <div className="row between">
+              <Btn onClick={() => r.rows > 1 && handleHeader('row', r.rows - 1)}>−</Btn>
+              <b className="arch-num">{r.rows} Rows</b>
+              <Btn onClick={() => resize('bottom')}>+</Btn>
+            </div>
+            <div className="row wrap">
+              <Btn onClick={() => resize('top')}>↑ + Top</Btn>
+              <Btn onClick={() => resize('bottom')}>↓ + Bottom</Btn>
+              <Btn onClick={() => resize('bottom', 'Aisle')}>+ Aisle Row</Btn>
+            </div>
           </div>
-        )}
-        <div className="between wrap">
-          <div className="seg">
-            {[
-              ['edit', 'Edit', MousePointerClick],
-              ['multi', 'Multi-select', CheckSquare],
-              ['paint', 'Paint', Paintbrush],
-            ].map(([k, lbl, I]) => (
-              <button type="button" key={k} className={mode === k ? 'on' : ''} onClick={() => M(k)}>
-                <I size={14} /> {lbl}
-              </button>
-            ))}
+
+          <div className="arch-box stack">
+            <small><b>Width (Columns):</b></small>
+            <div className="row between">
+              <Btn onClick={() => r.cols > 1 && handleHeader('col', r.cols - 1)}>−</Btn>
+              <b className="arch-num">{r.cols} Cols</b>
+              <Btn onClick={() => resize('right')}>+</Btn>
+            </div>
+            <div className="row wrap">
+              <Btn onClick={() => resize('left')}>← + Left</Btn>
+              <Btn onClick={() => resize('right')}>→ + Right</Btn>
+              <Btn onClick={() => resize('right', 'Aisle')}>+ Aisle Col</Btn>
+            </div>
           </div>
-          <div className="row wrap">
-            <ZoomBar zoom={zoom} setZoom={Z} />
-            <Btn
-              icon={Undo2}
-              disabled={!undo.length}
-              onClick={() => {
-                const prev = undo.at(-1);
-                R({ ...r, cells: prev.cells, rows: prev.rows, cols: prev.cols });
-                U(undo.slice(0, -1));
-              }}
-            >
-              Undo
-            </Btn>
+
+          {['building', 'name', 'floor'].map((k) => (
+            <Field
+              key={k}
+              label={k === 'name' ? 'ROOM / HALL NAME' : k === 'floor' ? 'FLOOR LEVEL' : 'BUILDING NAME'}
+              required
+              value={r[k]}
+              set={(v) => R({ ...r, [k]: v })}
+            />
+          ))}
+
+          <div className="stack">
+            <small><b>QUICK TEMPLATES:</b></small>
+            <div className="row wrap">
+              <Btn onClick={() => applyTemplate('ladies')}>Center Aisle + Ladies</Btn>
+              <Btn onClick={() => applyTemplate('dual')}>Dual Aisles (3 Zones)</Btn>
+              <Btn onClick={() => applyTemplate('fill')}>Fill All</Btn>
+              <Btn kind="danger" onClick={() => applyTemplate('clear')}>
+                Clear Grid
+              </Btn>
+            </div>
+          </div>
+
+          <div className="arch-box stack">
+            <small><b>AUTO-NUMBER DESKS:</b></small>
+            <div className="row">
+              <Field label="Prefix" maxLength={6} value={prefix} set={P} />
+              <Field
+                label="Start #"
+                type="number"
+                min={1}
+                value={autoStart}
+                set={(v) => AS(Math.max(1, +v))}
+              />
+            </div>
+            <label className="check">
+              <input type="checkbox" checked={zeroPad} onChange={() => ZP((z) => !z)} />
+              Zero-pad ({fmtNum(autoStart)})
+            </label>
+            <div className="row wrap">
+              <Btn icon={Hash} onClick={autoNumber}>
+                Auto-number
+              </Btn>
+              <Btn icon={Eraser} onClick={clearNumbers}>
+                Clear #
+              </Btn>
+            </div>
           </div>
         </div>
 
-        <div className="row wrap">
+        {/* Right panel: Canvas */}
+        <div className="arch-canvas stack">
+          {dupLabels.size > 0 && (
+            <div className="error row">
+              <AlertTriangle size={16} /> Duplicate desk numbers: {[...dupLabels].join(', ')}
+            </div>
+          )}
+          <div className="between wrap">
+            <div className="seg">
+              {[
+                ['edit', 'Edit Box', MousePointerClick],
+                ['multi', 'Multi-select', CheckSquare],
+                ['paint', 'Paint', Paintbrush],
+              ].map(([k, lbl, I]) => (
+                <button type="button" key={k} className={mode === k ? 'on' : ''} onClick={() => M(k)}>
+                  <I size={14} /> {lbl}
+                </button>
+              ))}
+            </div>
+            <div className="row wrap">
+              <ZoomBar zoom={zoom} setZoom={Z} />
+              <Btn
+                icon={Undo2}
+                disabled={!undo.length}
+                onClick={() => {
+                  const prev = undo.at(-1);
+                  R({ ...r, cells: prev.cells, rows: prev.rows, cols: prev.cols });
+                  U(undo.slice(0, -1));
+                }}
+              >
+                Undo
+              </Btn>
+            </div>
+          </div>
+
           {mode === 'paint' && (
-            <>
+            <div className="row wrap">
               <Field
                 label="Paint tool"
                 choices={[...CELL_TYPES, 'Maintenance', 'Women only', 'Number +1', 'Erase #']}
@@ -1534,10 +1629,11 @@ export function LayoutEditor({ room }) {
                   set={(v) => NN(Math.max(1, +v))}
                 />
               )}
-            </>
+            </div>
           )}
+
           {mode === 'multi' && (
-            <>
+            <div className="row wrap builder-strip">
               <Btn
                 onClick={() => {
                   const setAll = new Set();
@@ -1547,7 +1643,7 @@ export function LayoutEditor({ room }) {
                   MS(setAll);
                 }}
               >
-                All desks ({cells.filter((x) => x.type === 'Desk').length})
+                All desks
               </Btn>
               <Btn onClick={() => MS(new Set())}>Clear ({multi.size})</Btn>
               <Field
@@ -1569,150 +1665,164 @@ export function LayoutEditor({ room }) {
                 set={(v) => BK({ ...bulk, category: v })}
               />
               <Btn kind="primary" onClick={() => applyBulk()}>
-                Apply to {multi.size}
+                Apply ({multi.size})
               </Btn>
               <Btn onClick={() => applyBulk({ reserved: true })}>Women only</Btn>
-              <Btn onClick={() => applyBulk({ socket: true })}>Power on</Btn>
               <Btn kind="danger" onClick={() => applyBulk({ clear: true })}>
-                Clear cells
+                Clear
               </Btn>
-            </>
+            </div>
           )}
-        </div>
 
-        <div className="row wrap builder-strip">
-          <small><b>Resize ({r.rows}×{r.cols}):</b></small>
-          <Btn onClick={() => resize('top')}>+ Top row</Btn>
-          <Btn onClick={() => resize('bottom')}>+ Bottom row</Btn>
-          <Btn onClick={() => resize('left')}>+ Left col</Btn>
-          <Btn onClick={() => resize('right')}>+ Right col</Btn>
-          <small><b>Templates:</b></small>
-          <Btn onClick={() => applyTemplate('fill')}>Fill desks</Btn>
-          <Btn onClick={() => applyTemplate('ladies')}>Center aisle + Ladies</Btn>
-          <Btn onClick={() => applyTemplate('dual')}>Dual aisles</Btn>
-          <Btn kind="danger" onClick={() => applyTemplate('clear')}>
-            Clear grid
-          </Btn>
-        </div>
+          <small className="row">
+            <Move size={14} /> Tap any box to customize desk, facing side, aisle, or amenity. Click R#/C# headers to remove rows/columns. Drag cells to swap.
+          </small>
 
-        <div className="row wrap builder-strip">
-          <Hash size={15} />
-          <Field
-            label="Start #"
-            type="number"
-            min={1}
-            value={autoStart}
-            set={(v) => AS(Math.max(1, +v))}
-          />
-          <label className="check">
-            <input type="checkbox" checked={zeroPad} onChange={() => ZP((z) => !z)} />
-            Zero-pad ({fmtNum(autoStart)})
-          </label>
-          <Btn onClick={autoNumber}>Auto-number all desks</Btn>
-          <Btn icon={Eraser} onClick={clearNumbers}>
-            Clear all #
-          </Btn>
+          <div className="arch-board">
+            <Floor
+              edit
+              headers
+              zoom={zoom}
+              room={{ ...r, cells }}
+              choose={onCellClick}
+              selected={sel}
+              multiSel={multi}
+              dupLabels={dupLabels}
+              onHeaderClick={handleHeader}
+              drag={(a, b) => {
+                if (!cells[a]) return;
+                const next = [...cells];
+                [next[a], next[b]] = [next[b], next[a]];
+                apply(next);
+                S(b);
+              }}
+            />
+          </div>
         </div>
-
-        <small className="row">
-          <Move size={15} />
-          {mode === 'multi'
-            ? 'Click cells (or R# headers) to select multiple.'
-            : 'Click cells to edit/paint, click R#/C# headers to delete rows/columns, drag to swap.'}
-        </small>
-        <Floor
-          edit
-          headers
-          zoom={zoom}
-          room={{ ...r, cells }}
-          choose={clickCell}
-          selected={sel}
-          multiSel={multi}
-          dupLabels={dupLabels}
-          onHeaderClick={handleHeader}
-          drag={(a, b) => {
-            if (!cells[a]) return;
-            const next = [...cells];
-            [next[a], next[b]] = [next[b], next[a]];
-            apply(next);
-            S(b);
-          }}
-        />
       </div>
 
-      {c && (
-        <div className="wide card inspector-box">
-          <h3>
-            Inspector: Cell #{sel + 1} ({c.type})
-          </h3>
-          <div className="fields">
-            <Field
-              label="Cell type"
-              value={c.type}
-              choices={CELL_TYPES}
-              set={(v) =>
-                apply(
-                  cells.map((x, i) =>
-                    i !== sel
-                      ? x
-                      : v === 'Desk'
-                        ? x.type === 'Desk'
-                          ? x
-                          : makeDesk(nextNum)
-                        : { type: v, label: x.type === 'Desk' ? '' : x.label || '' },
-                  ),
-                )
-              }
-            />
-            {c.type === 'Desk' ? (
-              <>
-                <Field label="Desk ID" value={c.label} required set={(v) => patch('label', v)} />
+      {/* Customize Box Overlay Card (matching Screenshot 3) */}
+      {boxDraft && (
+        <div className="box-overlay" onClick={() => setBoxDraft(null)}>
+          <div className="box-card stack" onClick={(e) => e.stopPropagation()}>
+            <div className="between">
+              <div>
+                <h3>
+                  Customize Box (R{Math.floor(boxDraft.idx / r.cols) + 1}, C
+                  {(boxDraft.idx % r.cols) + 1})
+                </h3>
+                <small>Configure this exact grid position as a Desk, Aisle, Door, or Facility.</small>
+              </div>
+              <Btn kind="plain" onClick={() => setBoxDraft(null)}>
+                ✕
+              </Btn>
+            </div>
+
+            <small><b>1. SELECT BOX FUNCTION:</b></small>
+            <div className="row wrap">
+              {[
+                ['SINGLE', 'Single Desk', boxDraft.type === 'Desk' && boxDraft.orientation !== 'DOUBLE_TOP' && boxDraft.orientation !== 'DOUBLE_BOTTOM'],
+                ['DOUBLE_TOP', 'Both-Side Table (Top)', boxDraft.type === 'Desk' && boxDraft.orientation === 'DOUBLE_TOP'],
+                ['DOUBLE_BOTTOM', 'Both-Side Table (Bottom)', boxDraft.type === 'Desk' && boxDraft.orientation === 'DOUBLE_BOTTOM'],
+                ['Aisle', 'Aisle', boxDraft.type === 'Aisle'],
+                ['Door', 'Entrance / Door', boxDraft.type === 'Door'],
+                ['Amenity', 'Amenity', ['Water', 'Shelves', 'Stairs', 'Reception', 'Restroom'].includes(boxDraft.type)],
+                ['Wall', 'Wall', boxDraft.type === 'Wall'],
+              ].map(([key, text, active]) => (
+                <button
+                  type="button"
+                  key={key}
+                  className={'chip-btn ' + (active ? 'on' : '')}
+                  onClick={() => setBoxPreset(key)}
+                >
+                  {text}
+                </button>
+              ))}
+            </div>
+
+            {boxDraft.type === 'Desk' ? (
+              <div className="fields">
+                <Field
+                  label="Seat / Desk Number"
+                  value={boxDraft.label}
+                  set={(v) => setBoxDraft({ ...boxDraft, label: v })}
+                />
                 <Field
                   label="Category"
-                  value={c.category || 'Standard'}
-                  choices={['Standard', 'Locker', 'Cabin']}
-                  set={(v) => patch('category', v)}
+                  value={boxDraft.category}
+                  choices={['Standard', 'Cabin', 'Locker']}
+                  set={(v) => setBoxDraft({ ...boxDraft, category: v })}
                 />
                 <Field
-                  label="Orientation"
-                  value={c.orientation || 'SINGLE'}
+                  label="Facing / Orientation"
+                  value={boxDraft.orientation}
                   choices={ORIENTATIONS}
-                  set={(v) => patch('orientation', v)}
+                  set={(v) => setBoxDraft({ ...boxDraft, orientation: v })}
                 />
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={!!c.socket}
-                    onChange={() => patch('socket', !c.socket)}
-                  />
-                  <Plug size={15} /> Power outlet
-                </label>
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={!!c.reserved}
-                    onChange={() => patch('reserved', !c.reserved)}
-                  />
-                  <LockKeyhole size={15} /> Women only
-                </label>
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={!!c.maintenance}
-                    onChange={() => patch('maintenance', !c.maintenance)}
-                  />
-                  <Wrench size={15} /> Maintenance
-                </label>
-              </>
+                <div className="row wrap wide">
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={boxDraft.reserved}
+                      onChange={() => setBoxDraft({ ...boxDraft, reserved: !boxDraft.reserved })}
+                    />
+                    Women only (L)
+                  </label>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={boxDraft.socket}
+                      onChange={() => setBoxDraft({ ...boxDraft, socket: !boxDraft.socket })}
+                    />
+                    Power outlet
+                  </label>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={boxDraft.maintenance}
+                      onChange={() => setBoxDraft({ ...boxDraft, maintenance: !boxDraft.maintenance })}
+                    />
+                    Maintenance
+                  </label>
+                </div>
+              </div>
             ) : (
-              <Field
-                label="Custom label (optional)"
-                maxLength={40}
-                value={c.label || ''}
-                placeholder="e.g. Main Entry, RO Water"
-                set={(v) => patch('label', v)}
-              />
+              <div className="fields">
+                {['Water', 'Shelves', 'Stairs', 'Reception', 'Restroom'].includes(boxDraft.type) && (
+                  <Field
+                    label="Amenity Type"
+                    value={boxDraft.type}
+                    choices={['Water', 'Shelves', 'Stairs', 'Reception', 'Restroom']}
+                    set={(v) => setBoxDraft({ ...boxDraft, type: v })}
+                  />
+                )}
+                <Field
+                  label="Label / Notes"
+                  value={boxDraft.label}
+                  placeholder="e.g. Walkway, Entry, RO Water"
+                  set={(v) => setBoxDraft({ ...boxDraft, label: v })}
+                />
+              </div>
             )}
+
+            <div className="between wrap">
+              <Btn
+                kind="danger"
+                icon={Trash2}
+                onClick={() => {
+                  apply(cells.map((x, j) => (j === boxDraft.idx ? { type: 'Empty' } : x)));
+                  setBoxDraft(null);
+                }}
+              >
+                Delete / Clear Box
+              </Btn>
+              <div className="row">
+                <Btn onClick={() => setBoxDraft(null)}>Cancel</Btn>
+                <Btn kind="primary" onClick={applyBoxDraft}>
+                  Apply Changes
+                </Btn>
+              </div>
+            </div>
           </div>
         </div>
       )}

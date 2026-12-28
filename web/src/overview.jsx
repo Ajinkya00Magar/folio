@@ -386,86 +386,90 @@ function StudentHome() {
     b = bookings[0];
   return (
     <>
-      <Title title={'Hello, ' + d.me.name.split(' ')[0]} sub={d.lib.name + ' · ' + d.lib.address}>
-        <Btn kind="primary" icon={Plus} onClick={() => open('book')}>
-          Book a desk
-        </Btn>
-      </Title>
-      <div className="split">
-        <section className="card membership">
-          <div className="row">
-            <Armchair size={19} /> {b ? 'Current membership' : 'Find a quiet place'}
-          </div>
-          <h1>{b ? 'Desk ' + b.label : 'Choose a desk'}</h1>
+      <section className="student-hero">
+        <div>
+          <small>{b ? '● ACTIVE RESERVATION PASS' : 'STUDY LIBRARY'}</small>
+          <h1>{b ? 'Desk ' + b.label : 'Hello, ' + d.me.name.split(' ')[0]}</h1>
           <p>
             {b
-              ? b.shift + ' · ' + b.startTime + ' – ' + b.endTime + ' · Until ' + fmt(b.end, true)
-              : d.lib.description}
+              ? b.shift + ' (' + b.startTime + ' – ' + b.endTime + ') · Valid until ' + fmt(b.end, true)
+              : d.lib.name + ' · ' + d.lib.address}
           </p>
-          <div className="row wrap">
-            {b ? (
-              <>
-                <Btn icon={QrCode} onClick={() => open('pass', b)}>
-                  Entry pass
-                </Btn>
-                <Btn onClick={() => open('renew', b)}>Renew</Btn>
-              </>
-            ) : (
-              <Btn onClick={() => go('Seat map')}>Explore seats</Btn>
-            )}
-          </div>
-        </section>
-        <section className="card stack">
-          <h2>Membership balance</h2>
-          <strong className="total">{cash(sum(due, (x) => x.due))}</strong>
-          <p>
-            {due.length
-              ? due.length === 1
-                ? '1 unpaid booking'
-                : due.length + ' unpaid bookings'
-              : 'You’re all paid up.'}
-          </p>
-          <button className="link" onClick={() => go('Payments')}>
-            Payments & receipts <ArrowRight size={15} />
-          </button>
-        </section>
-      </div>
+        </div>
+        <div className="row wrap">
+          {b ? (
+            <Btn icon={QrCode} onClick={() => open('pass', b)}>
+              Entry QR Pass
+            </Btn>
+          ) : (
+            <Btn kind="primary" icon={Plus} onClick={() => open('book')}>
+              Book a desk
+            </Btn>
+          )}
+        </div>
+      </section>
       <Stats
         list={[
           [
-            CalendarDays,
-            'My bookings',
-            d.bookings.length,
-            bookings.length + ' active',
-            'green',
-            () => go('Bookings'),
-          ],
-          [
             IndianRupee,
-            'Paid to date',
+            'Total Paid',
             cash(sum(payments, (p) => p.amount)),
             'After refunds',
             'sage',
             () => go('Payments'),
           ],
           [
-            CheckCircle2,
-            'Visits',
-            d.visits.length,
-            'Attendance history',
-            'clay',
-            () => go('Attendance'),
+            Clock3,
+            'Pending Due',
+            cash(sum(due, (x) => x.due)),
+            due.length ? due.length + ' unpaid booking' + (due.length === 1 ? '' : 's') : 'All settled',
+            due.length ? 'clay' : 'green',
+            () => go('Payments', 'Due'),
           ],
           [
-            Clock3,
-            'Inbox',
-            d.messages.filter((m) => !m.seen).length,
-            'Unread messages',
+            Armchair,
+            'Desk Status',
+            b ? '#' + b.label : 'No desk',
+            b ? b.status : 'Pick a desk',
             'gold',
-            () => go('Inbox'),
+            () => (b ? open('detail', b) : go('Seat map')),
           ],
         ]}
       />
+      <div className="qa-grid">
+        <button type="button" className="qa-tile" onClick={() => go('Seat map')}>
+          <Armchair size={22} />
+          <div>
+            <b>Interactive Floor</b>
+            <small>Pick your desk & pod</small>
+          </div>
+        </button>
+        <button type="button" className="qa-tile" onClick={() => go('Explore libraries')}>
+          <CalendarDays size={22} />
+          <div>
+            <b>Find Libraries</b>
+            <small>Join, switch, or leave branch</small>
+          </div>
+        </button>
+        <button
+          type="button"
+          className="qa-tile"
+          onClick={() => (b ? open('pass', b) : go('Entry pass'))}
+        >
+          <QrCode size={22} />
+          <div>
+            <b>Gate QR Pass</b>
+            <small>Show pass at entrance</small>
+          </div>
+        </button>
+        <button type="button" className="qa-tile" onClick={() => go('My membership')}>
+          <Users size={22} />
+          <div>
+            <b>My Membership</b>
+            <small>Profile, security & privacy</small>
+          </div>
+        </button>
+      </div>
       <section className="card flush">
         <Heading title="From the library" page="Notice board" />
         {sorted(d.posts)

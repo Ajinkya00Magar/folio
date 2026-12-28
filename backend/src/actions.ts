@@ -168,12 +168,35 @@ export function execute(d: Data, u: Row, a: string, p: Fields): Fields {
   };
   const ownBranch = admin || (l && l.owner === u.id) || (student && u.lib === lib);
   if (a === 'join') {
-    need(student && !u.lib, 'Already enrolled. Contact the library desk to transfer.');
+    need(student && !u.lib, 'Already enrolled. Leave your current library first to switch.');
     const dest = d.libs.find((v) => v.status === 'Active' && v.code === str(p.code).toUpperCase());
     need(dest, 'Invalid library code.');
     u.lib = dest.id;
     audit('Joined library', u.name, dest.id);
     return {};
+  }
+  if (a === 'leaveLibrary') {
+    need(student && u.lib, 'You are not enrolled in any library.');
+    const activeBs = scoped('bookings').filter((b) => b.user === u.id && live(b) && b.end >= today());
+    if (activeBs.length) {
+      need(
+        !activeBs.some((b) => balance(d, b).waiting > 0),
+        'Resolve pending payment verifications before leaving.',
+      );
+      need(
+        p.force === true,
+        'You have an active or held desk (' + activeBs[0].label + '). Confirm to vacate and leave.',
+        409,
+      );
+      for (const b of activeBs) {
+        b.state = 'Cancelled';
+        for (const v of scoped('visits').filter((v) => v.booking === b.id && !v.exit)) v.exit = when();
+      }
+    }
+    const oldLib = u.lib;
+    u.lib = undefined;
+    audit('Left library', u.name, oldLib);
+    return { message: 'Left library successfully' };
   }
   if (a === 'seen') {
     for (const n of d.messages) if (n.user === u.id) n.seen = true;

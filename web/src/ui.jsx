@@ -361,7 +361,7 @@ export function Scan({ onRead }) {
     </div>
   );
 }
-export function Modal({ title, children, large, close }) {
+export function Modal({ title, children, large, extraClass = '', close }) {
   const ref = useRef(null);
   useEffect(() => {
     const el = ref.current;
@@ -369,7 +369,12 @@ export function Modal({ title, children, large, close }) {
     return () => el.close();
   }, []);
   return (
-    <dialog ref={ref} onCancel={close} aria-label={title} className={large ? 'large' : ''}>
+    <dialog
+      ref={ref}
+      onCancel={close}
+      aria-label={title}
+      className={[large ? 'large' : '', extraClass].filter(Boolean).join(' ')}
+    >
       <div className="between modtitle">
         <h2>{title}</h2>
         <Btn kind="plain" icon={X} aria-label="Close" onClick={close} />
