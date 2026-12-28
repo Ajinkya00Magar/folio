@@ -93,7 +93,7 @@ function Notices() {
   );
 }
 export function Records({ page }) {
-  const { d, student, open, act, focus, go } = useApp(),
+  const { d, student, open, act, focus, go, busy } = useApp(),
     { ending, due } = metrics(d);
   const [tab, T] = useState(focus || 'All'),
     [day, Y] = useState(''),
@@ -262,7 +262,8 @@ export function Records({ page }) {
         {!d.messages.length && <Empty />}
       </>
     );
-  if (page === 'Explore libraries')
+  if (page === 'Explore libraries') {
+    const lib = d.lib;
     return (
       <>
         {label('Explore libraries', 'Join by library code or QR, view your active branch, or switch.')}
@@ -331,7 +332,9 @@ export function Records({ page }) {
         </section>
       </>
     );
+  }
   if (page === 'My membership') {
+    const me = d.me;
     const activePass = d.bookings.find((b) => b.status === 'Active');
     const totalPaid = sum(
       d.payments.filter((p) => p.state === 'Settled'),

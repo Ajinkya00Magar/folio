@@ -379,7 +379,9 @@ function App() {
       const next = !prev;
       try {
         localStorage.setItem('folio_sidebar', next ? 'closed' : 'open');
-      } catch {}
+      } catch {
+        // ignore storage errors
+      }
       return next;
     });
   };
