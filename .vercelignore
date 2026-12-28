@@ -1,0 +1,12 @@
+node_modules
+.env
+.env.*
+data
+backups
+mobile
+tests
+*.db*
+*.log
+.expo
+dist
+runtime

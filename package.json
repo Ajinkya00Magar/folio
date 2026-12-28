@@ -1,0 +1,54 @@
+{
+  "name": "folio-study-library",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node --import tsx backend/src/server.ts",
+    "prestart": "npm run build",
+    "check": "tsc --noEmit",
+    "test": "npm run build && node --import tsx --test tests/*.test.mjs",
+    "import:legacy": "node --import tsx backend/src/import.ts",
+    "backup": "node --import tsx backend/src/backup.ts",
+    "lint": "eslint web/src backend/src",
+    "format": "prettier --write web/src backend/src/*.ts tests *.mjs *.json"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "express-rate-limit": "^8.2.0",
+    "helmet": "^8.1.0",
+    "compression": "^1.8.0",
+    "bcryptjs": "^3.0.2",
+    "dotenv": "^16.4.7",
+    "mongoose": "^8.9.5",
+    "qrcode": "^1.5.4",
+    "nodemailer": "^7.0.13",
+    "tsx": "^4.22.0",
+    "esbuild": "^0.27.4",
+    "lucide-react": "^0.577.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "@fontsource-variable/dm-sans": "^5.2.5",
+    "@fontsource/source-serif-4": "^5.2.5",
+    "jsqr": "^1.4.0"
+  },
+  "devDependencies": {
+    "@types/compression": "^1",
+    "@types/node": "^22",
+    "@types/express": "^5",
+    "@types/qrcode": "^1",
+    "@types/nodemailer": "^7",
+    "typescript": "^5.9.3",
+    "prettier": "^3",
+    "eslint": "^9",
+    "@eslint/js": "^9",
+    "globals": "^16",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "typescript-eslint": "^8",
+    "eslint-plugin-react": "^7.37.5"
+  }
+}

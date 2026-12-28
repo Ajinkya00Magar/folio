@@ -1,0 +1,14 @@
+node_modules/
+.env
+.env.local
+*.db*
+*.log
+data/
+backups/
+.expo/
+dist/
+*.jks
+*.pem
+
+.vercel
+.env*

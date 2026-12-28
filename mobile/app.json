@@ -1,0 +1,43 @@
+{
+  "expo": {
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "name": "Folio Study Library",
+    "slug": "folio-study-library",
+    "version": "2.0.0",
+    "orientation": "default",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "in.folio.studyrooms",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Take a photo of an entry pass or a library QR code.",
+        "NSPhotoLibraryUsageDescription": "Choose payment proof, QR codes or library images."
+      }
+    },
+    "android": {
+      "package": "in.folio.studyrooms",
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "foregroundImage": "./icon.png",
+        "backgroundColor": "#164f40"
+      },
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES"
+      ]
+    },
+    "splash": {
+      "backgroundColor": "#f7f8f5"
+    },
+    "icon": "./icon.png",
+    "extra": {
+      "eas": {
+        "projectId": "98a4d1b4-5b21-4027-a287-db2b8059f368"
+      }
+    }
+  }
+}

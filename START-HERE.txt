@@ -1,0 +1,26 @@
+FOLIO     /     STUDY LIBRARY MANAGEMENT
+Version 2.0  •  Local demonstration and source project
+
+1. Extract the entire ZIP into a writable folder.
+2. Install Node.js 24 LTS if it is missing. Visit https://nodejs.org/
+3. On Windows, double-click Start-Folio.cmd.
+   On macOS or Linux, open this folder in Terminal and run node start.mjs
+4. Open http://localhost:5000/ if the browser does not open automatically.
+5. Choose Owner, Student or Admin under Explore with sample data.
+
+The prebuilt local demo includes its dependencies. No npm install, MongoDB,
+payment account or internet connection is needed once Node.js is installed.
+Leave the terminal open. Press Ctrl+C when you are finished.
+The next launch uses your saved data in data/folio.db.
+
+Quick tour
+  Owner     Open Seat map. Select a numbered desk to inspect it.
+            Go to Payments and open Review to test payment approvals.
+            From Overview, add a student and create a new booking.
+  Student   Open Entry pass to download a QR. Use Owner > Attendance >
+            Check in / out to scan that image in a second browser profile.
+  Admin     Open Libraries to manage branches and plan tiers.
+
+Use sample data only in the demo. These accounts have public passwords.
+Read README.md for the developer setup, imports, backups, the Expo app,
+external services and the checklist before real-world use.
