@@ -214,47 +214,95 @@ function Floor({
                   ].join(' ')}
                 >
                   {c.type === 'Desk' ? (
-                    <>
-                      <img
-                        src={chairSrc}
-                        alt=""
-                        draggable={false}
-                        className="chair-img"
-                        style={{ transform: `rotate(${rot}deg)` }}
-                      />
-                      <span className="desk-num">{c.label || '?'}</span>
-                      <span className="desk-badges">
-                        {c.reserved && (
-                          <i className="b-lady" title="Women only">
-                            L
-                          </i>
-                        )}
-                        {c.category === 'Cabin' && (
-                          <i className="b-cabin" title="Cabin">
-                            P
-                          </i>
-                        )}
-                        {c.category === 'Locker' && (
-                          <i className="b-locker" title="Locker">
-                            K
-                          </i>
-                        )}
-                      </span>
-                      {c.maintenance && <Wrench size={11} className="desk-maint" />}
-                      {c.socket && !c.maintenance && <Plug size={9} className="desk-sock" />}
-                      {isDouble && <span className="double-dot" title="Double table" />}
-                    </>
+                    (() => {
+                      const ori = c.orientation || 'SINGLE';
+                      const isDoubleTop = ori === 'DOUBLE_TOP';
+                      const isDoubleBottom = ori === 'DOUBLE_BOTTOM';
+                      const isSouth = ori === 'SINGLE_SOUTH';
+                      const isWest = ori === 'SINGLE_WEST';
+                      const isEast = ori === 'SINGLE_EAST';
+                      const isHoriz = isWest || isEast;
+                      const deskBottom = isDoubleTop || isSouth;
+                      const labelText = c.label || '?';
+                      return (
+                        <span className={'seat-arch ' + (isHoriz ? 'horiz' : 'vert')}>
+                          {!isHoriz && (
+                            <>
+                              <i className={'wing left ' + (deskBottom ? 'bot' : 'top')} />
+                              <i className={'wing right ' + (deskBottom ? 'bot' : 'top')} />
+                            </>
+                          )}
+                          {!isHoriz && !deskBottom && (
+                            <span className="desk-bar top">
+                              {isDoubleBottom && <i className="dbl-div top" />}
+                              <i className="desk-shine" />
+                            </span>
+                          )}
+                          {isWest && <span className="desk-bar side left" />}
+                          <span className="chair-box">
+                            <img
+                              src={chairSrc}
+                              alt=""
+                              draggable={false}
+                              className="chair-img"
+                              style={{ transform: `rotate(${rot}deg)` }}
+                            />
+                            <span
+                              className={
+                                'desk-num-center ' + (state === 'Booked' && !active ? 'dark' : '')
+                              }
+                              style={{
+                                fontSize:
+                                  labelText.length > 4
+                                    ? Math.max(7, Math.round(cellSize * 0.16))
+                                    : Math.max(8, Math.round(cellSize * 0.19)),
+                              }}
+                            >
+                              {labelText}
+                            </span>
+                          </span>
+                          {!isHoriz && deskBottom && (
+                            <span className="desk-bar bot">
+                              <i className="desk-shine" />
+                              {isDoubleTop && <i className="dbl-div bot" />}
+                            </span>
+                          )}
+                          {isEast && <span className="desk-bar side right" />}
+                          <span className="desk-badges">
+                            {c.reserved && (
+                              <i className="b-lady" title="Women only">
+                                L
+                              </i>
+                            )}
+                            {c.category === 'Cabin' && (
+                              <i className="b-cabin" title="Cabin">
+                                P
+                              </i>
+                            )}
+                            {c.category === 'Locker' && (
+                              <i className="b-locker" title="Locker">
+                                K
+                              </i>
+                            )}
+                          </span>
+                          {c.maintenance && <Wrench size={10} className="desk-maint" />}
+                          {c.socket && !c.maintenance && <Plug size={9} className="desk-sock" />}
+                          {isDouble && !active && (
+                            <span className="double-dot" title="Double-sided table" />
+                          )}
+                        </span>
+                      );
+                    })()
                   ) : I ? (
                     <span className="fac-inner">
-                      <I size={showLabels ? 16 : 14} />
-                      {showLabels && c.label ? (
-                        <small>{c.label}</small>
-                      ) : showLabels ? (
-                        <small>{c.type}</small>
-                      ) : null}
+                      <I size={showLabels ? 17 : 14} />
+                      {showLabels && <small>{c.label || c.type}</small>}
                     </span>
-                  ) : c.type === 'Aisle' && showLabels && c.label ? (
-                    <small className="aisle-lbl">{c.label}</small>
+                  ) : c.type === 'Aisle' ? (
+                    <span className="fac-inner aisle-inner">
+                      <Footprints size={showLabels ? 14 : 11} />
+                      {showLabels && c.label && <small className="aisle-lbl">{c.label}</small>}
+                    </span>
                   ) : null}
                 </button>
               );
